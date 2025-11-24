@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Create Test Meeting</title>
+</head>
+<body>
+    <h1>Create Stream.io Test Meeting</h1>
+    <p>Click the button below to create a test meeting with ID: test-meeting-123</p>
+    <button onclick="createMeeting()" style="padding: 10px 20px; font-size: 16px;">
+        Create Test Meeting
+    </button>
+    <div id="result"></div>
+
+    <script>
+        async function createMeeting() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Creating meeting...';
+            
+            try {
+                // Go to home page first to trigger Stream client initialization
+                window.location.href = 'http://localhost:3002';
+                
+                // After a moment, trigger new meeting creation
+                setTimeout(() => {
+                    // Find and click the "New Call" button
+                    const buttons = document.querySelectorAll('button');
+                    buttons.forEach(btn => {
+                        if (btn.textContent.includes('New Call')) {
+                            btn.click();
+                            resultDiv.innerHTML = 'Meeting creation triggered!';
+                        }
+                    });
+                }, 2000);
+            } catch (error) {
+                resultDiv.innerHTML = 'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>
