@@ -1,15 +1,20 @@
 import { headers } from "next/headers";
 import Stripe from "stripe";
-import { api } from "../../../../../convex/_generated/api";
+import { api } from "@convex/_generated/api";
 import { ConvexHttpClient } from "convex/browser";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2025-01-27.acacia",
-});
+// Lazily construct Stripe per-request so importing this route at build time doesn't
+// require STRIPE_SECRET_KEY (module-scope construction throws when it's unset).
+function getStripe() {
+  return new Stripe(process.env.STRIPE_SECRET_KEY!, {
+    apiVersion: "2025-08-27.basil",
+  });
+}
 
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 export async function POST(req: Request) {
+  const stripe = getStripe();
   const body = await req.text();
   const signature = (await headers()).get("Stripe-Signature") as string;
 
@@ -28,14 +33,16 @@ export async function POST(req: Request) {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
-      
-      if (session.metadata?.userId) {
+      if (session.metadata?.userId && session.subscription) {
+        // Retrieve the subscription to get the real currentPeriodEnd
+        const subscription = await stripe.subscriptions.retrieve(session.subscription as string) as Stripe.Subscription;
         await convex.mutation(api.subscriptions.updateSubscription, {
-          userId: session.metadata.userId as any,
-          plan: session.metadata.plan as any,
+          userId: session.metadata.userId,
+          plan: (session.metadata.plan || "pro") as any,
           stripeCustomerId: session.customer as string,
-          stripeSubscriptionId: session.subscription as string,
+          stripeSubscriptionId: subscription.id,
           status: "active",
+          currentPeriodEnd: (subscription as any).current_period_end * 1000,
         });
       }
       break;
@@ -43,45 +50,36 @@ export async function POST(req: Request) {
 
     case "customer.subscription.updated": {
       const subscription = event.data.object as Stripe.Subscription;
-      
-      if (subscription.metadata?.userId) {
-        await convex.mutation(api.subscriptions.updateSubscriptionStatus, {
-          stripeSubscriptionId: subscription.id,
-          status: subscription.status === "active" ? "active" : 
-                 subscription.status === "canceled" ? "canceled" : "past_due",
-          currentPeriodEnd: subscription.current_period_end * 1000,
-        });
-      }
+      // Look up user by stripeSubscriptionId index — no metadata dependency
+      await convex.mutation(api.subscriptions.updateSubscriptionStatus, {
+        stripeSubscriptionId: subscription.id,
+        status:
+          subscription.status === "active" ? "active" :
+          subscription.status === "canceled" ? "canceled" : "past_due",
+        currentPeriodEnd: (subscription as any).current_period_end * 1000,
+      });
       break;
     }
 
     case "customer.subscription.deleted": {
       const subscription = event.data.object as Stripe.Subscription;
-      
-      if (subscription.metadata?.userId) {
-        await convex.mutation(api.subscriptions.cancelSubscription, {
-          stripeSubscriptionId: subscription.id,
-        });
-      }
+      await convex.mutation(api.subscriptions.cancelSubscription, {
+        stripeSubscriptionId: subscription.id,
+      });
       break;
     }
 
     case "invoice.payment_succeeded": {
-      const invoice = event.data.object as Stripe.Invoice;
-      console.log("Payment succeeded for invoice:", invoice.id);
+      // No action needed — subscription.updated fires with the new period
       break;
     }
 
     case "invoice.payment_failed": {
       const invoice = event.data.object as Stripe.Invoice;
-      
-      if (invoice.subscription_details?.metadata?.userId) {
-        await convex.mutation(api.notifications.createNotification, {
-          userId: invoice.subscription_details.metadata.userId as any,
-          type: "system_update",
-          title: "Payment Failed",
-          message: "Your payment failed. Please update your payment method to continue using premium features.",
-          actionUrl: "/settings/billing",
+      const stripeSubscriptionId = (invoice as any).subscription as string | null;
+      if (stripeSubscriptionId) {
+        await convex.mutation(api.subscriptions.handlePaymentFailed, {
+          stripeSubscriptionId,
         });
       }
       break;

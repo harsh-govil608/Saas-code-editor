@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useQuery } from "convex/react";
-import { api } from "../../../../../convex/_generated/api";
+import { api } from "@convex/_generated/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -49,7 +49,7 @@ export default function RealtimeDashboard() {
 
   const users = useQuery(api.users.getAllUsers);
   const interviews = useQuery(api.interviews.getAllInterviews);
-  const activeUsers = useQuery(api.presence.getActiveUsers);
+  const activeUsers = useQuery(api.presence.getActiveUsers, {});
   const notifications = useQuery(api.notifications.getMyNotifications, { limit: 100 });
 
   useEffect(() => {

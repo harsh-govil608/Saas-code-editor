@@ -17,6 +17,8 @@ import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./ui/resizable";
 import CodeEditor from "./CodeEditor";
+import RealtimeCollaborativeEditor from "./RealtimeCollaborativeEditor";
+import { Id } from "@convex/_generated/dataModel";
 import CustomCallControls from "./CustomCallControls";
 import { toast } from 'react-hot-toast';
 import { 
@@ -62,12 +64,14 @@ interface EnhancedMeetingRoomProps {
   enableCodeEditor?: boolean;
   interviewMode?: boolean;
   maxParticipants?: number;
+  interviewId?: Id<"interviews">;
 }
 
-export default function EnhancedMeetingRoom({ 
-  enableCodeEditor = true, 
+export default function EnhancedMeetingRoom({
+  enableCodeEditor = true,
   interviewMode = false,
-  maxParticipants = 100
+  maxParticipants = 100,
+  interviewId,
 }: EnhancedMeetingRoomProps) {
   const router = useRouter();
   const call = useCall();
@@ -99,6 +103,13 @@ export default function EnhancedMeetingRoom({
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const [pinnedParticipants, setPinnedParticipants] = useState<Set<string>>(new Set());
   const [mutedParticipants, setMutedParticipants] = useState<Set<string>>(new Set());
+  // Drives a live-ticking call timer (previously the elapsed time only updated when
+  // the component happened to re-render for another reason).
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   // Generate invite link
   useEffect(() => {
@@ -408,11 +419,18 @@ export default function EnhancedMeetingRoom({
                     <Badge variant="secondary">
                       {participants.length}/{maxParticipants} participants
                     </Badge>
-                    {session && (
-                      <Badge variant="outline">
-                        {Math.floor(session.seconds_elapsed / 60)}:{(session.seconds_elapsed % 60).toString().padStart(2, '0')}
-                      </Badge>
-                    )}
+                    {(session?.live_started_at || session?.started_at) && (() => {
+                      const startedAt = session.live_started_at || session.started_at!;
+                      const secondsElapsed = Math.max(
+                        0,
+                        Math.floor((now - new Date(startedAt).getTime()) / 1000)
+                      );
+                      return (
+                        <Badge variant="outline">
+                          {Math.floor(secondsElapsed / 60)}:{(secondsElapsed % 60).toString().padStart(2, '0')}
+                        </Badge>
+                      );
+                    })()}
                   </div>
 
                   {/* Center Controls */}
@@ -521,7 +539,14 @@ export default function EnhancedMeetingRoom({
           <>
             <ResizableHandle withHandle />
             <ResizablePanel defaultSize={50} minSize={25}>
-              <CodeEditor />
+              {/* In a real interview, mount the interview-linked real-time collaborative
+                  editor so both parties share ONE persisted code session. Fall back to
+                  the standalone practice editor when there's no interview context. */}
+              {interviewId ? (
+                <RealtimeCollaborativeEditor interviewId={interviewId} />
+              ) : (
+                <CodeEditor />
+              )}
             </ResizablePanel>
           </>
         )}

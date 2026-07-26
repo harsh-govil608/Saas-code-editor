@@ -35,20 +35,13 @@ export const updatePresence = mutation({
     const existingPresence = await ctx.db
       .query("presence")
       .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .unique();
-
-    const deviceInfo = {
-      browser: "Chrome",
-      os: "Windows",
-      device: "Desktop",
-    };
+      .first();
 
     if (existingPresence) {
       await ctx.db.patch(existingPresence._id, {
         location: args.location,
         sessionId: args.sessionId,
         lastSeen: Date.now(),
-        deviceInfo,
       });
     } else {
       await ctx.db.insert("presence", {
@@ -56,7 +49,6 @@ export const updatePresence = mutation({
         sessionId: args.sessionId,
         location: args.location,
         lastSeen: Date.now(),
-        deviceInfo,
       });
     }
 
@@ -88,6 +80,7 @@ export const getActiveUsers = query({
     const activeUsers = await Promise.all(
       activePresence.map(async (presence) => {
         const user = await ctx.db.get(presence.userId);
+        if (!user) return null;
         return {
           ...user,
           presence: {
@@ -100,7 +93,7 @@ export const getActiveUsers = query({
       })
     );
 
-    return activeUsers.filter(Boolean);
+    return activeUsers.filter((u): u is NonNullable<typeof u> => u !== null);
   },
 });
 

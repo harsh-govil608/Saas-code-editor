@@ -51,7 +51,7 @@ export default function AICodeCompletion({
   const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
   const [aiMode, setAiMode] = useState<'auto' | 'manual'>('auto');
   const [activeTab, setActiveTab] = useState('suggestions');
-  const debounceRef = useRef<NodeJS.Timeout>();
+  const debounceRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
   // AI Models configuration
   const [selectedModel, setSelectedModel] = useState('gpt-4');

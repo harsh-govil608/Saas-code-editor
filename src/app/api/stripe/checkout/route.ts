@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2025-01-27.acacia",
-});
+// Lazily construct the Stripe client per-request. Constructing at module scope throws
+// "Neither apiKey nor config.authenticator provided" during `next build` (which imports
+// the route to collect metadata) when STRIPE_SECRET_KEY isn't set. A module import must
+// not require a runtime secret.
+function getStripe() {
+  return new Stripe(process.env.STRIPE_SECRET_KEY!, {
+    apiVersion: "2025-08-27.basil",
+  });
+}
 
 export async function POST(req: Request) {
   try {
+    const stripe = getStripe();
     const { priceId, userId, email, plan } = await req.json();
 
     if (!priceId || !userId || !email) {

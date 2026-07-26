@@ -3,7 +3,7 @@ import { useUser } from "@clerk/nextjs";
 import { useStreamVideoClient } from "@stream-io/video-react-sdk";
 import { useMutation, useQuery } from "convex/react";
 import { useState, useEffect } from "react";
-import { api } from "../../../../convex/_generated/api";
+import { api } from "@convex/_generated/api";
 import toast from "react-hot-toast";
 import {
     Dialog,
@@ -148,7 +148,7 @@ function InterviewScheduleUI() {
                         },
                         recording: {
                             mode: 'available',
-                            quality: 'high'
+                            quality: '1080p'
                         },
                         broadcasting: {
                             enabled: false

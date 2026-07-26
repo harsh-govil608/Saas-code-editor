@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { useMutation, useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { Id } from "../../convex/_generated/dataModel";
+import { useAction } from "convex/react";
+import { api } from "@convex/_generated/api";
+import { Id } from "@convex/_generated/dataModel";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -58,9 +58,9 @@ export default function LiveCodeExecution({
     cpuUsage: 0,
   });
   const outputRef = useRef<HTMLDivElement>(null);
-  const streamInterval = useRef<NodeJS.Timeout>();
+  const streamInterval = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
-  const executeCode = useMutation(api.codeSessions.executeCode);
+  const executeCode = useAction(api.codeSessions.executeCode);
 
   // Simulate real-time output streaming
   const simulateOutputStream = () => {
@@ -102,71 +102,60 @@ export default function LiveCodeExecution({
       }));
     }, 100);
 
+    if (!sessionId) {
+      clearInterval(metricsInterval);
+      clearInterval(streamInterval.current);
+      setIsExecuting(false);
+      toast.error("No active session — join or create a session first");
+      return;
+    }
+
     try {
-      // Execute code if sessionId is provided
-      if (sessionId) {
-        const result = await executeCode({
-          sessionId,
-          code,
-          language,
-        });
-        
-        // Simulate getting the result after a delay
-        setTimeout(() => {
-          const executionResult: ExecutionResult = {
-            id: result.executionId,
-            output: `Hello, World!\nExecution completed successfully.\n\nOutput:\n${code.slice(0, 50)}...`,
-            executionTime: metrics.executionTime,
-            memoryUsed: metrics.memoryUsed,
-            timestamp: Date.now(),
-            status: "completed",
-          };
-          
-          setCurrentOutput(executionResult.output);
-          setExecutionHistory(prev => [executionResult, ...prev].slice(0, 10));
-          onExecutionComplete?.(executionResult);
-          
-          clearInterval(metricsInterval);
-          setIsExecuting(false);
-          toast.success("Code executed successfully!");
-        }, 2000);
+      const result = await executeCode({ sessionId, code, language });
+
+      clearInterval(metricsInterval);
+      clearInterval(streamInterval.current);
+
+      const output = result.output || result.error || "(no output)";
+      const status = result.status as "completed" | "failed";
+
+      const executionResult: ExecutionResult = {
+        id: result.executionId,
+        output: result.output || "",
+        error: result.error,
+        executionTime: result.executionTime ?? 0,
+        memoryUsed: metrics.memoryUsed,
+        timestamp: Date.now(),
+        status,
+      };
+
+      setCurrentOutput(output);
+      setMetrics(prev => ({ ...prev, executionTime: result.executionTime ?? prev.executionTime }));
+      setExecutionHistory(prev => [executionResult, ...prev].slice(0, 10));
+      onExecutionComplete?.(executionResult);
+      setIsExecuting(false);
+
+      if (status === "completed") {
+        toast.success("Code executed successfully!");
       } else {
-        // Simulate execution without backend
-        setTimeout(() => {
-          const mockResult: ExecutionResult = {
-            id: Math.random().toString(36).substr(2, 9),
-            output: `Executing ${language} code...\n\n> Hello, World!\n> Process completed in ${metrics.executionTime}ms`,
-            executionTime: metrics.executionTime,
-            memoryUsed: metrics.memoryUsed,
-            timestamp: Date.now(),
-            status: "completed",
-          };
-          
-          setCurrentOutput(mockResult.output);
-          setExecutionHistory(prev => [mockResult, ...prev].slice(0, 10));
-          onExecutionComplete?.(mockResult);
-          
-          clearInterval(metricsInterval);
-          setIsExecuting(false);
-          toast.success("Code executed successfully!");
-        }, 3000);
+        toast.error("Execution failed");
       }
     } catch (error) {
       clearInterval(metricsInterval);
       clearInterval(streamInterval.current);
       setIsExecuting(false);
       toast.error("Execution failed");
-      
+
       const errorResult: ExecutionResult = {
         id: Math.random().toString(36).substr(2, 9),
         output: "",
         error: error instanceof Error ? error.message : "Unknown error",
-        executionTime: metrics.executionTime,
-        memoryUsed: metrics.memoryUsed,
+        executionTime: 0,
+        memoryUsed: 0,
         timestamp: Date.now(),
         status: "failed",
       };
-      
+
       setExecutionHistory(prev => [errorResult, ...prev].slice(0, 10));
     }
   };
@@ -175,7 +164,7 @@ export default function LiveCodeExecution({
     clearInterval(streamInterval.current);
     setIsExecuting(false);
     setStreamedOutput(prev => [...prev, "Execution stopped by user"]);
-    toast.info("Execution stopped");
+    toast("Execution stopped");
   };
 
   // Auto-scroll output

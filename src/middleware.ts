@@ -4,6 +4,7 @@ const isPublicRoute = createRouteMatcher([
   '/sign-in(.*)',
   '/sign-up(.*)',
   '/api/webhooks(.*)',
+  '/api/stripe/webhook',   // Stripe posts here with its own signature; must NOT be Clerk-gated
   '/api/health',
 ]);
 

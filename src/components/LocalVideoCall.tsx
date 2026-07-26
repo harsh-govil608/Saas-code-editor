@@ -3,11 +3,11 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
-import { 
-  Mic, 
-  MicOff, 
-  Video, 
-  VideoOff, 
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
   Monitor,
   MonitorOff,
   PhoneOff,
@@ -15,13 +15,20 @@ import {
   Settings
 } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./ui/resizable";
+import RealtimeCollaborativeEditor from "./RealtimeCollaborativeEditor";
+import { Id } from "@convex/_generated/dataModel";
 
 interface LocalVideoCallProps {
   meetingId: string;
   onLeave?: () => void;
+  // When this local/demo video fallback is used for a real interview, mount the
+  // interview-linked collaborative editor alongside it so code collaboration works
+  // even when Stream video isn't enabled.
+  interviewId?: Id<"interviews">;
 }
 
-export default function LocalVideoCall({ meetingId, onLeave }: LocalVideoCallProps) {
+export default function LocalVideoCall({ meetingId, onLeave, interviewId }: LocalVideoCallProps) {
   const [isCameraOn, setIsCameraOn] = useState(true);
   const [isMicOn, setIsMicOn] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
@@ -137,8 +144,8 @@ export default function LocalVideoCall({ meetingId, onLeave }: LocalVideoCallPro
     toast.success("Left the meeting");
   };
 
-  return (
-    <div className="h-screen flex flex-col bg-background">
+  const videoPanel = (
+    <div className="h-full flex flex-col bg-background">
       {/* Header */}
       <div className="border-b p-4">
         <div className="flex items-center justify-between">
@@ -260,9 +267,28 @@ export default function LocalVideoCall({ meetingId, onLeave }: LocalVideoCallPro
       {/* Status Bar */}
       <div className="bg-yellow-50 dark:bg-yellow-950 border-t px-4 py-2">
         <p className="text-xs text-center text-yellow-800 dark:text-yellow-200">
-          ⚠️ Local test mode - Using browser WebRTC directly (Stream.io not connected)
+          ⚠️ Demo video mode — local camera only (real multi-party video needs Stream credentials).
+          {interviewId ? " Code collaboration is fully live." : ""}
         </p>
       </div>
     </div>
   );
+
+  // In a real interview, show the live collaborative editor next to the local video so
+  // the coding portion works even without Stream video enabled.
+  if (interviewId) {
+    return (
+      <ResizablePanelGroup direction="horizontal" className="h-screen">
+        <ResizablePanel defaultSize={45} minSize={25}>
+          {videoPanel}
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel defaultSize={55} minSize={25}>
+          <RealtimeCollaborativeEditor interviewId={interviewId} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    );
+  }
+
+  return <div className="h-screen">{videoPanel}</div>;
 }

@@ -18,32 +18,22 @@ export async function GET() {
 
     if (!apiKey || !apiSecret) {
       console.error("Stream.io credentials missing");
-      // Return a demo token for development
-      return NextResponse.json({
-        token: "demo-token",
-        userId: user.id,
-        demo: true
-      });
+      return NextResponse.json(
+        { error: "Stream.io credentials not configured" },
+        { status: 503 }
+      );
     }
 
     try {
       const streamClient = new StreamClient(apiKey, apiSecret);
       const token = streamClient.generateUserToken({ user_id: user.id });
-      
-      return NextResponse.json({
-        token,
-        userId: user.id,
-        demo: false
-      });
+      return NextResponse.json({ token, userId: user.id });
     } catch (error) {
       console.error("Stream.io token generation failed:", error);
-      // Return demo mode response
-      return NextResponse.json({
-        token: "demo-token",
-        userId: user.id,
-        demo: true,
-        error: "Stream.io token generation failed"
-      });
+      return NextResponse.json(
+        { error: "Failed to generate Stream.io token" },
+        { status: 503 }
+      );
     }
   } catch (error) {
     console.error("API error:", error);

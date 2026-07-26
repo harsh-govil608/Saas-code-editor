@@ -13,7 +13,7 @@ export const addComment= mutation({
         const identity= await ctx.auth.getUserIdentity();
         if(!identity) throw new Error("Unauthorized");
 
-        return await ctx.db.insert("comments",{
+        const commentId = await ctx.db.insert("comments",{
             interviewId: args.interviewId,
             content: args.content,
             rating: args.rating,
@@ -22,6 +22,15 @@ export const addComment= mutation({
             lineNumber: undefined,
             codeSnippet: undefined
         });
+
+        // Keep interview.score in sync with the average interviewer rating (this field
+        // existed in the schema but was never written by anything).
+        const all = await ctx.db.query("comments")
+            .withIndex("by_interview_id", (q)=>q.eq("interviewId", args.interviewId)).collect();
+        const avg = all.reduce((sum, c)=> sum + c.rating, 0) / all.length;
+        await ctx.db.patch(args.interviewId, { score: Math.round(avg * 10) / 10 });
+
+        return commentId;
     }
 });
 export const getComments= query({

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
+import { api } from "@convex/_generated/api";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
@@ -47,7 +47,7 @@ export default function LiveActivityFeed() {
     limit: 20,
   });
   
-  const activeUsers = useQuery(api.presence.getActiveUsers);
+  const activeUsers = useQuery(api.presence.getActiveUsers, {});
   const notifications = useQuery(api.notifications.getMyNotifications, {
     limit: 10,
   });

@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
-import { useQuery, useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { Id } from "../../convex/_generated/dataModel";
+import { useQuery, useMutation, useAction } from "convex/react";
+import { api } from "@convex/_generated/api";
+import { Id } from "@convex/_generated/dataModel";
 import Editor, { Monaco } from "@monaco-editor/react";
 import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
@@ -50,12 +50,19 @@ export default function RealtimeCollaborativeEditor({
   const [localVersion, setLocalVersion] = useState(1);
   const [isExecuting, setIsExecuting] = useState(false);
   const decorationsRef = useRef<string[]>([]);
+  // Live refs so the Monaco event handlers (registered once at mount) always read the
+  // CURRENT code/sessionId instead of the value captured in their closure at mount time.
+  const codeRef = useRef(initialCode);
+  const sessionIdRef = useRef(initialSessionId);
+  // Debounce timer for code-sync mutations (avoid one whole-document write per keystroke).
+  const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   const createSession = useMutation(api.codeSessions.createSession);
+  const getOrCreateForInterview = useMutation(api.codeSessions.getOrCreateSessionForInterview);
   const updateCode = useMutation(api.codeSessions.updateCode);
   const joinSession = useMutation(api.codeSessions.joinSession);
   const leaveSession = useMutation(api.codeSessions.leaveSession);
-  const executeCode = useMutation(api.codeSessions.executeCode);
+  const executeCode = useAction(api.codeSessions.executeCode);
   
   const session = useQuery(
     api.codeSessions.getSession,
@@ -68,25 +75,37 @@ export default function RealtimeCollaborativeEditor({
   );
 
   useEffect(() => {
-    if (!sessionId && !initialSessionId) {
-      createSession({
-        interviewId,
-        language,
-        initialCode,
-      }).then((newSessionId) => {
-        setSessionId(newSessionId);
-        onSessionCreated?.(newSessionId);
-        toast.success("Collaborative session created!");
-      });
-    } else if (sessionId && !initialSessionId) {
-      joinSession({ sessionId }).then(() => {
-        toast.success("Joined collaborative session!");
-      });
-    }
+    let active = true;
+    const init = async () => {
+      // A concrete session was passed in → just join it.
+      if (initialSessionId) {
+        await joinSession({ sessionId: initialSessionId });
+        return;
+      }
+      // Interview context → resolve the ONE session shared by all participants of this
+      // interview (created + linked on first call, race-safe on the server).
+      if (interviewId) {
+        const id = await getOrCreateForInterview({ interviewId, language, initialCode });
+        if (!active) return;
+        setSessionId(id);
+        sessionIdRef.current = id;
+        onSessionCreated?.(id);
+        await joinSession({ sessionId: id });
+        return;
+      }
+      // Standalone practice session (no interview).
+      const id = await createSession({ interviewId, language, initialCode });
+      if (!active) return;
+      setSessionId(id);
+      sessionIdRef.current = id;
+      onSessionCreated?.(id);
+    };
+    init();
 
     return () => {
-      if (sessionId) {
-        leaveSession({ sessionId });
+      active = false;
+      if (sessionIdRef.current) {
+        leaveSession({ sessionId: sessionIdRef.current });
       }
     };
   }, []);
@@ -94,19 +113,31 @@ export default function RealtimeCollaborativeEditor({
   useEffect(() => {
     if (session && session.code !== code && session.version > localVersion) {
       setCode(session.code);
+      codeRef.current = session.code;
       setLocalVersion(session.version);
     }
   }, [session]);
+
+  // Keep the refs used by the Monaco event handlers in sync with state.
+  useEffect(() => { codeRef.current = code; }, [code]);
+  useEffect(() => { sessionIdRef.current = sessionId; }, [sessionId]);
+
+  // Flush any pending debounced code sync on unmount.
+  useEffect(() => {
+    return () => {
+      if (updateTimerRef.current) clearTimeout(updateTimerRef.current);
+    };
+  }, []);
 
   const handleEditorMount = (editor: any, monaco: Monaco) => {
     setEditorInstance(editor);
     setMonacoInstance(monaco);
     
     editor.onDidChangeCursorPosition((e: any) => {
-      if (sessionId) {
+      if (sessionIdRef.current) {
         updateCode({
-          sessionId,
-          code,
+          sessionId: sessionIdRef.current,
+          code: codeRef.current,
           cursorPosition: {
             line: e.position.lineNumber - 1,
             column: e.position.column - 1,
@@ -114,12 +145,12 @@ export default function RealtimeCollaborativeEditor({
         });
       }
     });
-    
+
     editor.onDidChangeCursorSelection((e: any) => {
-      if (sessionId && !e.selection.isEmpty()) {
+      if (sessionIdRef.current && !e.selection.isEmpty()) {
         updateCode({
-          sessionId,
-          code,
+          sessionId: sessionIdRef.current,
+          code: codeRef.current,
           selection: {
             start: {
               line: e.selection.startLineNumber - 1,
@@ -136,15 +167,18 @@ export default function RealtimeCollaborativeEditor({
   };
 
   const handleCodeChange = useCallback((value: string | undefined) => {
-    if (value !== undefined && value !== code && sessionId) {
-      setCode(value);
-      updateCode({
-        sessionId,
-        code: value,
-      }).then(() => {
+    if (value === undefined || value === code || !sessionId) return;
+    // Update the local buffer immediately for responsiveness...
+    setCode(value);
+    codeRef.current = value;
+    // ...but debounce the network sync so we send at most ~1 write per 250ms of typing
+    // instead of one whole-document mutation per keystroke.
+    if (updateTimerRef.current) clearTimeout(updateTimerRef.current);
+    updateTimerRef.current = setTimeout(() => {
+      updateCode({ sessionId, code: value }).then(() => {
         setLocalVersion(prev => prev + 1);
       });
-    }
+    }, 250);
   }, [sessionId, code, updateCode]);
 
   const renderParticipantCursors = useCallback(() => {
@@ -211,12 +245,12 @@ export default function RealtimeCollaborativeEditor({
     
     setIsExecuting(true);
     try {
-      const result = await executeCode({
-        sessionId,
-        code,
-        language,
-      });
-      toast.success("Code execution started!");
+      const result = await executeCode({ sessionId, code, language });
+      if (result.status === "completed") {
+        toast.success("Code executed successfully!");
+      } else {
+        toast.error(result.error || "Execution failed");
+      }
     } catch (error) {
       toast.error("Failed to execute code");
     } finally {

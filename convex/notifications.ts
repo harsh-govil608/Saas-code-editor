@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalMutation } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 
 export const createNotification = mutation({
@@ -48,19 +49,17 @@ export const getMyNotifications = query({
 
     if (!user) return [];
 
-    let query = ctx.db.query("notifications");
-    
-    if (args.unreadOnly) {
-      query = query.withIndex("by_read", (q) => 
-        q.eq("userId", user._id).eq("read", false)
-      );
-    } else {
-      query = query.withIndex("by_user", (q) => q.eq("userId", user._id));
-    }
-
-    const notifications = await query
-      .order("desc")
-      .take(args.limit || 50);
+    const notifications = args.unreadOnly
+      ? await ctx.db
+          .query("notifications")
+          .withIndex("by_read", (q) => q.eq("userId", user._id).eq("read", false))
+          .order("desc")
+          .take(args.limit || 50)
+      : await ctx.db
+          .query("notifications")
+          .withIndex("by_user", (q) => q.eq("userId", user._id))
+          .order("desc")
+          .take(args.limit || 50);
 
     return notifications;
   },
@@ -204,7 +203,31 @@ export const sendBulkNotifications = mutation({
   },
 });
 
-export const scheduleInterviewReminders = mutation({
+// Internal target for scheduled reminders. Fired by ctx.scheduler.runAt at the
+// reminder time, so createdAt reflects when it actually fired.
+export const _createReminderNotification = internalMutation({
+  args: {
+    userId: v.id("users"),
+    title: v.string(),
+    message: v.string(),
+    actionUrl: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("notifications", {
+      userId: args.userId,
+      type: "interview_reminder",
+      title: args.title,
+      message: args.message,
+      read: false,
+      actionUrl: args.actionUrl,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+// Internal: schedules the reminder/notification jobs for an interview. Invoked by
+// interviews.createInterview via ctx.scheduler.runAfter, so it actually runs now.
+export const _scheduleInterviewReminders = internalMutation({
   args: {
     interviewId: v.id("interviews"),
   },
@@ -227,17 +250,20 @@ export const scheduleInterviewReminders = mutation({
 
     for (const reminder of reminderTimes) {
       const reminderTime = interview.startTime - (reminder.minutes * 60 * 1000);
-      
+
       if (reminderTime > Date.now()) {
-        await ctx.db.insert("notifications", {
-          userId: candidate._id,
-          type: "interview_reminder",
-          title: reminder.title,
-          message: `Your interview "${interview.title}" is starting in ${reminder.minutes} minutes.`,
-          read: false,
-          actionUrl: `/meeting/${interview.streamCallId}`,
-          createdAt: reminderTime,
-        });
+        // Actually SCHEDULE the reminder to fire at reminderTime via Convex's durable
+        // scheduler, instead of inserting a row with a future createdAt that never fired.
+        await ctx.scheduler.runAt(
+          reminderTime,
+          internal.notifications._createReminderNotification,
+          {
+            userId: candidate._id,
+            title: reminder.title,
+            message: `Your interview "${interview.title}" is starting in ${reminder.minutes} minutes.`,
+            actionUrl: `/meeting/${interview.streamCallId}`,
+          }
+        );
       }
     }
 

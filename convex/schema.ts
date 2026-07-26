@@ -17,7 +17,8 @@ export default defineSchema({
         teamId: v.optional(v.id("teams")),
         lastActive: v.optional(v.number()),
         onlineStatus: v.optional(v.union(v.literal("online"), v.literal("away"), v.literal("offline"))),
-    }).index("by_clerk_id",["clerkId"]).index("by_team",["teamId"]),
+        stripeSubscriptionId: v.optional(v.string()),
+    }).index("by_clerk_id",["clerkId"]).index("by_team",["teamId"]).index("by_stripe_subscription",["stripeSubscriptionId"]),
     
     teams: defineTable({
         name: v.string(),
@@ -158,7 +159,7 @@ export default defineSchema({
         error: v.optional(v.string()),
         executionTime: v.optional(v.number()),
         memoryUsed: v.optional(v.number()),
+        userId: v.optional(v.id("users")),
         timestamp: v.number(),
-    }).index("by_session",["sessionId"]).index("by_status",["status"]),
+    }).index("by_session",["sessionId"]).index("by_status",["status"]).index("by_user_timestamp",["userId","timestamp"]),
 });
-//https://feasible-raven-21.clerk.accounts.dev

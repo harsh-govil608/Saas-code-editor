@@ -81,7 +81,7 @@ export default function AIHintSystem({
   const [expandedHints, setExpandedHints] = useState<Set<string>>(new Set());
   const [usedHints, setUsedHints] = useState<Set<string>>(new Set());
   const [aiThinking, setAiThinking] = useState(false);
-  const analysisTimeoutRef = useRef<NodeJS.Timeout>();
+  const analysisTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
   // Generate hints based on code analysis
   const generateHints = useCallback(async () => {

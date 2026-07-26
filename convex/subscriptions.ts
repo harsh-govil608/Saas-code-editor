@@ -11,16 +11,9 @@ export const getMySubscription = query({
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
       .unique();
-
     if (!user) return null;
 
-    return user.subscription || {
-      plan: "free",
-      status: "active",
-      currentPeriodEnd: null,
-      stripeCustomerId: null,
-      stripeSubscriptionId: null,
-    };
+    return user.subscription || { plan: "free", status: "active", currentPeriodEnd: null };
   },
 });
 
@@ -31,20 +24,21 @@ export const updateSubscription = mutation({
     stripeCustomerId: v.string(),
     stripeSubscriptionId: v.string(),
     status: v.union(v.literal("active"), v.literal("canceled"), v.literal("past_due")),
+    currentPeriodEnd: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", args.userId))
       .unique();
-
     if (!user) throw new Error("User not found");
 
     await ctx.db.patch(user._id, {
+      stripeSubscriptionId: args.stripeSubscriptionId,
       subscription: {
         plan: args.plan,
         status: args.status,
-        currentPeriodEnd: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        currentPeriodEnd: args.currentPeriodEnd ?? Date.now() + 30 * 24 * 60 * 60 * 1000,
         stripeCustomerId: args.stripeCustomerId,
         stripeSubscriptionId: args.stripeSubscriptionId,
       },
@@ -64,12 +58,8 @@ export const updateSubscription = mutation({
       userId: user._id,
       teamId: user.teamId,
       event: "subscription_upgraded",
-      properties: {
-        plan: args.plan,
-        stripeSubscriptionId: args.stripeSubscriptionId,
-      },
+      properties: { plan: args.plan, stripeSubscriptionId: args.stripeSubscriptionId },
       timestamp: Date.now(),
-      sessionId: undefined,
     });
 
     if (args.plan === "pro" || args.plan === "enterprise") {
@@ -87,12 +77,12 @@ export const updateSubscriptionStatus = mutation({
     currentPeriodEnd: v.number(),
   },
   handler: async (ctx, args) => {
-    const users = await ctx.db.query("users").collect();
-    const user = users.find(
-      u => u.subscription?.stripeSubscriptionId === args.stripeSubscriptionId
-    );
-
-    if (!user) throw new Error("User not found");
+    // O(1) lookup via index instead of full table scan
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .unique();
+    if (!user) throw new Error("User not found for subscription " + args.stripeSubscriptionId);
 
     const currentSubscription = user.subscription;
     if (!currentSubscription) throw new Error("No subscription found");
@@ -126,14 +116,15 @@ export const cancelSubscription = mutation({
     stripeSubscriptionId: v.string(),
   },
   handler: async (ctx, args) => {
-    const users = await ctx.db.query("users").collect();
-    const user = users.find(
-      u => u.subscription?.stripeSubscriptionId === args.stripeSubscriptionId
-    );
-
-    if (!user) throw new Error("User not found");
+    // O(1) lookup via index
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .unique();
+    if (!user) throw new Error("User not found for subscription " + args.stripeSubscriptionId);
 
     await ctx.db.patch(user._id, {
+      stripeSubscriptionId: undefined,
       subscription: {
         plan: "free",
         status: "active",
@@ -157,11 +148,31 @@ export const cancelSubscription = mutation({
       userId: user._id,
       teamId: user.teamId,
       event: "subscription_canceled",
-      properties: {
-        previousPlan: user.subscription?.plan,
-      },
+      properties: { previousPlan: user.subscription?.plan },
       timestamp: Date.now(),
-      sessionId: undefined,
+    });
+
+    return { success: true };
+  },
+});
+
+export const handlePaymentFailed = mutation({
+  args: { stripeSubscriptionId: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .unique();
+    if (!user) return { success: false };
+
+    await ctx.db.insert("notifications", {
+      userId: user._id,
+      type: "system_update",
+      title: "Payment Failed",
+      message: "Your payment failed. Please update your payment method to continue using premium features.",
+      read: false,
+      actionUrl: "/settings/billing",
+      createdAt: Date.now(),
     });
 
     return { success: true };
@@ -177,102 +188,73 @@ export const checkSubscriptionLimits = query({
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
       .unique();
-
     if (!user) return null;
 
     const plan = user.subscription?.plan || "free";
-    
+
     const limits = {
-      free: {
-        maxInterviews: 3,
-        maxCodeExecutions: 50,
-        maxStorageGB: 1,
-        maxTeamMembers: 1,
-        features: ["basic_editor", "limited_executions"],
-      },
-      pro: {
-        maxInterviews: 50,
-        maxCodeExecutions: 1000,
-        maxStorageGB: 10,
-        maxTeamMembers: 5,
-        features: ["advanced_editor", "unlimited_executions", "ai_assistance", "analytics"],
-      },
-      enterprise: {
-        maxInterviews: -1,
-        maxCodeExecutions: -1,
-        maxStorageGB: 100,
-        maxTeamMembers: -1,
-        features: ["all_features", "priority_support", "custom_integrations", "white_label"],
-      },
+      free:       { maxInterviews: 3,  maxCodeExecutions: 50,   maxStorageGB: 1,   maxTeamMembers: 1,  features: ["basic_editor", "limited_executions"] },
+      pro:        { maxInterviews: 50, maxCodeExecutions: 1000, maxStorageGB: 10,  maxTeamMembers: 5,  features: ["advanced_editor", "unlimited_executions", "ai_assistance", "analytics"] },
+      enterprise: { maxInterviews: -1, maxCodeExecutions: -1,   maxStorageGB: 100, maxTeamMembers: -1, features: ["all_features", "priority_support", "custom_integrations", "white_label"] },
     };
 
-    const currentUsage = await calculateCurrentUsage(ctx, user._id);
+    const currentUsage = await calculateCurrentUsage(ctx, user._id, identity.subject);
 
     return {
       plan,
       limits: limits[plan],
       usage: currentUsage,
       isAtLimit: {
-        interviews: limits[plan].maxInterviews !== -1 && 
-                   currentUsage.interviews >= limits[plan].maxInterviews,
-        executions: limits[plan].maxCodeExecutions !== -1 && 
-                   currentUsage.executions >= limits[plan].maxCodeExecutions,
+        interviews: limits[plan].maxInterviews !== -1 && currentUsage.interviews >= limits[plan].maxInterviews,
+        executions: limits[plan].maxCodeExecutions !== -1 && currentUsage.executions >= limits[plan].maxCodeExecutions,
       },
     };
   },
 });
 
-async function calculateCurrentUsage(ctx: any, userId: Id<"users">) {
+async function calculateCurrentUsage(ctx: any, userId: Id<"users">, clerkId: string) {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
+  // interviews.candidateId stores the Clerk id STRING (not a Convex user _id),
+  // so the by_candidate_id lookup must be keyed by clerkId — using user._id here
+  // matched nothing and under-counted to zero.
   const interviews = await ctx.db
     .query("interviews")
-    .withIndex("by_candidate_id", (q) => q.eq("candidateId", userId))
+    .withIndex("by_candidate_id", (q: any) => q.eq("candidateId", clerkId))
     .collect();
+  const monthlyInterviews = interviews.filter((i: any) => i.startTime >= startOfMonth);
 
-  const monthlyInterviews = interviews.filter(i => i.startTime >= startOfMonth);
-
+  // Use compound index to get only this user's executions this month
   const executions = await ctx.db
     .query("executionRequests")
+    .withIndex("by_user_timestamp", (q: any) => q.eq("userId", userId).gte("timestamp", startOfMonth))
     .collect();
-
-  const monthlyExecutions = executions.filter(e => e.timestamp >= startOfMonth);
 
   return {
     interviews: monthlyInterviews.length,
-    executions: monthlyExecutions.length,
-    storage: 0.5,
+    executions: executions.length,
+    storage: 0,
   };
 }
 
 async function unlockPremiumAchievements(ctx: any, userId: Id<"users">) {
   const achievements = [
-    {
-      type: "subscription",
-      name: "Pro Member",
-      description: "Upgraded to a premium subscription",
-    },
-    {
-      type: "feature",
-      name: "Power User",
-      description: "Unlocked advanced features",
-    },
+    { type: "subscription", name: "Pro Member", description: "Upgraded to a premium subscription" },
+    { type: "feature",      name: "Power User", description: "Unlocked advanced features" },
   ];
 
   for (const achievement of achievements) {
     const existing = await ctx.db
       .query("achievements")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
       .filter((q: any) => q.eq(q.field("type"), achievement.type))
       .unique();
 
     if (!existing) {
       await ctx.db.insert("achievements", {
         userId,
-        type: achievement.type,
-        name: achievement.name,
-        description: achievement.description,
+        ...achievement,
         unlockedAt: Date.now(),
         progress: 100,
         maxProgress: 100,
@@ -293,37 +275,30 @@ async function unlockPremiumAchievements(ctx: any, userId: Id<"users">) {
 
 export const getSubscriptionStats = query({
   handler: async (ctx) => {
-    const users = await ctx.db.query("users").collect();
-    
-    const stats = {
-      total: users.length,
-      free: 0,
-      pro: 0,
-      enterprise: 0,
-      mrr: 0,
-      arr: 0,
-    };
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
 
-    const pricing = {
-      free: 0,
-      pro: 49,
-      enterprise: 299,
-    };
+    const users = await ctx.db.query("users").collect();
+    const pricing = { free: 0, pro: 49, enterprise: 299 };
+    const stats = { total: users.length, free: 0, pro: 0, enterprise: 0, mrr: 0, arr: 0 };
 
     users.forEach(user => {
-      const plan = user.subscription?.plan || "free";
+      const sub = user.subscription;
+      const plan = (sub?.plan || "free") as keyof typeof pricing;
       stats[plan]++;
-      stats.mrr += pricing[plan];
+      // Count revenue only from currently-ACTIVE paid subscriptions, not every user
+      // on a paid tier (canceled/past_due don't pay). NOTE: this is still derived from
+      // local plan state — true MRR should come from Stripe's reporting/subscription API.
+      if (plan !== "free" && sub?.status === "active") stats.mrr += pricing[plan];
     });
 
     stats.arr = stats.mrr * 12;
+    const paid = stats.pro + stats.enterprise;
 
-    const conversionRate = ((stats.pro + stats.enterprise) / stats.total) * 100;
-    
     return {
       ...stats,
-      conversionRate: Math.round(conversionRate * 100) / 100,
-      avgRevenuePerUser: Math.round(stats.mrr / stats.total * 100) / 100,
+      conversionRate: stats.total > 0 ? Math.round((paid / stats.total) * 10000) / 100 : 0,
+      avgRevenuePerUser: stats.total > 0 ? Math.round((stats.mrr / stats.total) * 100) / 100 : 0,
     };
   },
 });

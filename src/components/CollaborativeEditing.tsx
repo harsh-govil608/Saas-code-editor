@@ -305,7 +305,7 @@ export default function CollaborativeEditing({
             folding: true,
             foldingHighlight: true,
             renderLineHighlight: 'all',
-            occurrencesHighlight: true
+            occurrencesHighlight: 'singleFile'
           }}
         />
 

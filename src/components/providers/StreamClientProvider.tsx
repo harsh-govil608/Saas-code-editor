@@ -5,6 +5,28 @@ import { useUser } from "@clerk/nextjs";
 import LoaderUI from "../LoaderUI";
 import { streamTokenProvider } from "@/actions/stream.actions";
 
+// Custom logger for the Stream client.
+// When the Stream app has no "Video & Audio" product enabled, the coordinator
+// rejects `queryCalls` (POST /calls). useGetCalls already catches that rejection
+// and falls back to demo mode, but the SDK still logs its own console.error,
+// which Next.js 15's dev overlay surfaces as a red "Console Error". We drop that
+// one expected message here and pass everything else through untouched.
+const streamLogger = (
+  logLevel: string,
+  message: string,
+  ...args: unknown[]
+) => {
+  const text = typeof message === "string" ? message : "";
+  const isExpectedCallsError =
+    logLevel === "error" && text.includes("client:post") && text.includes("/calls");
+  if (isExpectedCallsError) return;
+
+  if (logLevel === "error") console.error(message, ...args);
+  else if (logLevel === "warn") console.warn(message, ...args);
+  else if (logLevel === "info") console.info(message, ...args);
+  // trace/debug are intentionally dropped to keep the console quiet
+};
+
 const StreamVideoProvider = ({ children }: { children: ReactNode }) => {
   const [streamVideoClient, setStreamVideoClient] = useState<StreamVideoClient | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
@@ -35,6 +57,10 @@ const StreamVideoProvider = ({ children }: { children: ReactNode }) => {
             id: user.id,
             name: `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.id,
             image: user.imageUrl,
+          },
+          options: {
+            logLevel: "warn",
+            logger: streamLogger,
           },
           tokenProvider: async () => {
             try {

@@ -214,7 +214,7 @@ export default function InterviewBookingSystem() {
       candidateName: formData.candidateName,
       candidateEmail: formData.candidateEmail,
       candidatePhone: formData.candidatePhone,
-      interviewers: selectedInterviewers,
+      interviewers: interviewers.filter((i) => selectedInterviewers.includes(i.id)),
       date: selectedDate,
       time: selectedTime,
       duration: parseInt(formData.duration),
@@ -326,7 +326,6 @@ export default function InterviewBookingSystem() {
                       <div className="grid grid-cols-2 gap-2">
                         {timeSlots.map((slot) => (
                           <Button
-                            key={slot}
                             key={slot.time}
                             variant={selectedTime === slot.time ? "default" : slot.available ? "outline" : "ghost"}
                             size="sm"
@@ -362,7 +361,6 @@ export default function InterviewBookingSystem() {
                   <div className="space-y-3">
                     {interviewers.map((interviewer) => (
                       <div
-                        key={interviewer.id}
                         key={interviewer.id}
                         className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${
                           selectedInterviewers.includes(interviewer.id)

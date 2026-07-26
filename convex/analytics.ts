@@ -49,17 +49,19 @@ export const getEventMetrics = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    let query = ctx.db.query("analytics");
-    
-    if (args.event) {
-      query = query.withIndex("by_event", (q) => q.eq("event", args.event));
-    }
-    
-    let events = await query.order("desc").take(args.limit || 1000);
-    
-    if (args.timeRange) {
+    const { event, timeRange, limit } = args;
+
+    let events = event
+      ? await ctx.db
+          .query("analytics")
+          .withIndex("by_event", (q) => q.eq("event", event))
+          .order("desc")
+          .take(limit || 1000)
+      : await ctx.db.query("analytics").order("desc").take(limit || 1000);
+
+    if (timeRange) {
       events = events.filter(
-        e => e.timestamp >= args.timeRange.start && e.timestamp <= args.timeRange.end
+        (e) => e.timestamp >= timeRange.start && e.timestamp <= timeRange.end
       );
     }
 
@@ -92,17 +94,19 @@ export const getUserMetrics = query({
     })),
   },
   handler: async (ctx, args) => {
-    let query = ctx.db.query("analytics");
-    
-    if (args.userId) {
-      query = query.withIndex("by_user", (q) => q.eq("userId", args.userId));
-    }
-    
-    let events = await query.order("desc").collect();
-    
-    if (args.timeRange) {
+    const { userId, timeRange } = args;
+
+    let events = userId
+      ? await ctx.db
+          .query("analytics")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .order("desc")
+          .collect()
+      : await ctx.db.query("analytics").order("desc").collect();
+
+    if (timeRange) {
       events = events.filter(
-        e => e.timestamp >= args.timeRange.start && e.timestamp <= args.timeRange.end
+        (e) => e.timestamp >= timeRange.start && e.timestamp <= timeRange.end
       );
     }
 
@@ -133,15 +137,17 @@ export const getTeamMetrics = query({
     })),
   },
   handler: async (ctx, args) => {
+    const { timeRange } = args;
+
     let events = await ctx.db
       .query("analytics")
       .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
       .order("desc")
       .collect();
-    
-    if (args.timeRange) {
+
+    if (timeRange) {
       events = events.filter(
-        e => e.timestamp >= args.timeRange.start && e.timestamp <= args.timeRange.end
+        (e) => e.timestamp >= timeRange.start && e.timestamp <= timeRange.end
       );
     }
 

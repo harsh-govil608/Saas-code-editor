@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
+import { api } from "@convex/_generated/api";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Badge } from "./ui/badge";
 import {
@@ -45,7 +45,7 @@ export default function RealtimePresence() {
     location: pathname,
   });
 
-  const allActiveUsers = useQuery(api.presence.getActiveUsers);
+  const allActiveUsers = useQuery(api.presence.getActiveUsers, {});
 
   useEffect(() => {
     const updateMyPresence = () => {
