@@ -11,10 +11,16 @@ function getStripe() {
   });
 }
 
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+// Lazily construct the Convex client too — module-scope construction with an undefined
+// NEXT_PUBLIC_CONVEX_URL throws "Client created with undefined deployment address" during
+// `next build` (Vercel imports the route to collect page data before env is available).
+function getConvex() {
+  return new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+}
 
 export async function POST(req: Request) {
   const stripe = getStripe();
+  const convex = getConvex();
   const body = await req.text();
   const signature = (await headers()).get("Stripe-Signature") as string;
 
