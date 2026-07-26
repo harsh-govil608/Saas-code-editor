@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 
+export const dynamic = "force-dynamic";
+
 // Lazily construct the Stripe client per-request. Constructing at module scope throws
 // "Neither apiKey nor config.authenticator provided" during `next build` (which imports
 // the route to collect metadata) when STRIPE_SECRET_KEY isn't set. A module import must

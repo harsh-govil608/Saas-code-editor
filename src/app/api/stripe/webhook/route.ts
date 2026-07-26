@@ -3,6 +3,10 @@ import Stripe from "stripe";
 import { api } from "@convex/_generated/api";
 import { ConvexHttpClient } from "convex/browser";
 
+// This route must run per-request (it verifies a Stripe signature and writes to Convex);
+// never static-analyze / prerender it at build time.
+export const dynamic = "force-dynamic";
+
 // Lazily construct Stripe per-request so importing this route at build time doesn't
 // require STRIPE_SECRET_KEY (module-scope construction throws when it's unset).
 function getStripe() {
