@@ -36,6 +36,16 @@ export const addComment= mutation({
 export const getComments= query({
     args: { interviewId: v.id("interviews")},
     handler: async (ctx, args)=>{
+        // Interview feedback is private to its participants (candidate + interviewers).
+        const identity = await ctx.auth.getUserIdentity();
+        if(!identity) return [];
+        const interview = await ctx.db.get(args.interviewId);
+        if(!interview) return [];
+        const isParticipant =
+            interview.candidateId === identity.subject ||
+            interview.interviewerIds.includes(identity.subject);
+        if(!isParticipant) return [];
+
         const comments = await ctx.db.query("comments").withIndex("by_interview_id", (q)=>q.eq("interviewId", args.interviewId)).collect();
         return comments;
     }

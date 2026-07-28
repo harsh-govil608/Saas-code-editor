@@ -188,6 +188,8 @@ export const getSession = query({
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
     if (!session) return null;
+    // Only participants of the session (or its interview) may read the code buffer.
+    if (!(await callerCanAccessSession(ctx, session))) return null;
 
     const participantsWithDetails = await Promise.all(
       session.participants.map(async (participant) => {
@@ -488,7 +490,12 @@ export const runCode = action({
 export const getExecutionStatus = query({
   args: { executionId: v.id("executionRequests") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.executionId);
+    const request = await ctx.db.get(args.executionId);
+    if (!request) return null;
+    // Gate on the owning session's access rules.
+    const session = await ctx.db.get(request.sessionId);
+    if (!session || !(await callerCanAccessSession(ctx, session))) return null;
+    return request;
   },
 });
 
@@ -498,6 +505,9 @@ export const getSessionHistory = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    const session = await ctx.db.get(args.sessionId);
+    if (!session || !(await callerCanAccessSession(ctx, session))) return [];
+
     const snapshots = await ctx.db
       .query("codeSnapshots")
       .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
@@ -515,6 +525,31 @@ export const getSessionHistory = query({
     );
   },
 });
+
+// Read-authorization for a code session. A caller may read a session only if they are a
+// participant of it, or a participant (candidate/interviewer) of its linked interview.
+// The interview branch also permits access in the brief window before joinSession lands.
+async function callerCanAccessSession(ctx: any, session: any): Promise<boolean> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return false;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_clerk_id", (q: any) => q.eq("clerkId", identity.subject))
+    .unique();
+  if (!user) return false;
+  if (session.participants.some((p: any) => p.userId === user._id)) return true;
+  if (session.interviewId) {
+    const interview = await ctx.db.get(session.interviewId);
+    if (
+      interview &&
+      (interview.candidateId === identity.subject ||
+        interview.interviewerIds.includes(identity.subject))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function generateUserColor(userId: Id<"users">): string {
   const colors = [

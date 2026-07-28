@@ -37,7 +37,8 @@ self.onmessage = function (e) {
 
 // Extremely light TS→JS: strip the most common type-only syntax so simple TS runs.
 // (For anything beyond this, the user should pick JavaScript or use a server runtime.)
-function stripTypes(code: string): string {
+// Exported for unit testing.
+export function stripTypes(code: string): string {
   return code
     // remove `: type` annotations on params/vars (best-effort, up to , ) = { ; newline)
     .replace(/:\s*[A-Za-z0-9_<>\[\]\|&., ]+(?=[),=;{\n])/g, "")
