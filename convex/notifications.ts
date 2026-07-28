@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
@@ -62,6 +63,39 @@ export const getMyNotifications = query({
           .take(args.limit || 50);
 
     return notifications;
+  },
+});
+
+// Cursor-paginated notifications for infinite scroll — the scalable replacement for the
+// take(50) list above. Returns a Convex PaginationResult; drive it from the client with
+// usePaginatedQuery(api.notifications.listPaginated, { unreadOnly }, { initialNumItems }).
+export const listPaginated = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    unreadOnly: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { page: [], isDone: true, continueCursor: "" };
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
+      .unique();
+    if (!user) return { page: [], isDone: true, continueCursor: "" };
+
+    if (args.unreadOnly) {
+      return await ctx.db
+        .query("notifications")
+        .withIndex("by_read", (q) => q.eq("userId", user._id).eq("read", false))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    return await ctx.db
+      .query("notifications")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .order("desc")
+      .paginate(args.paginationOpts);
   },
 });
 

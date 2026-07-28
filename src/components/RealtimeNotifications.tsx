@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "./ui/button";
@@ -143,11 +143,17 @@ export default function RealtimeNotifications() {
   const [isOpen, setIsOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   
-  const notifications = useQuery(api.notifications.getMyNotifications, {
-    limit: 20,
-    unreadOnly: filter === "unread",
-  });
-  
+  // Cursor-paginated infinite scroll: loads 15, then "Load more" fetches the next page.
+  const {
+    results: notifications,
+    status,
+    loadMore,
+  } = usePaginatedQuery(
+    api.notifications.listPaginated,
+    { unreadOnly: filter === "unread" },
+    { initialNumItems: 15 }
+  );
+
   const unreadCount = useQuery(api.notifications.getUnreadCount);
   
   const markAsRead = useMutation(api.notifications.markAsRead);
@@ -234,17 +240,31 @@ export default function RealtimeNotifications() {
         </div>
 
         <ScrollArea className="h-[400px]">
-          {notifications && notifications.length > 0 ? (
-            <AnimatePresence>
-              {notifications.map((notification) => (
-                <NotificationItem
-                  key={notification._id}
-                  notification={notification}
-                  onMarkAsRead={handleMarkAsRead}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </AnimatePresence>
+          {notifications.length > 0 ? (
+            <>
+              <AnimatePresence>
+                {notifications.map((notification) => (
+                  <NotificationItem
+                    key={notification._id}
+                    notification={notification}
+                    onMarkAsRead={handleMarkAsRead}
+                    onDelete={handleDelete}
+                  />
+                ))}
+              </AnimatePresence>
+              {status === "CanLoadMore" && (
+                <div className="p-3 text-center">
+                  <Button size="sm" variant="ghost" onClick={() => loadMore(10)}>
+                    Load more
+                  </Button>
+                </div>
+              )}
+              {status === "LoadingMore" && (
+                <div className="p-3 text-center text-xs text-muted-foreground">Loading…</div>
+              )}
+            </>
+          ) : status === "LoadingFirstPage" ? (
+            <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>
           ) : (
             <div className="p-8 text-center text-muted-foreground">
               <Bell className="h-8 w-8 mx-auto mb-2 opacity-50" />
