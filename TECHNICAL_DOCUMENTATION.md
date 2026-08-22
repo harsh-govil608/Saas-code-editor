@@ -27,7 +27,7 @@
 9. [Deep dive: real-time collaborative editing](#9-deep-dive-real-time-collaborative-editing)
 10. [Deep dive: code execution](#10-deep-dive-code-execution)
 11. [Deep dive: video (Stream.io)](#11-deep-dive-video-streamio)
-12. [Deep dive: payments (Stripe)](#12-deep-dive-payments-stripe)
+12. [Deep dive: payments (Razorpay)](#12-deep-dive-payments-razorpay)
 13. [Frontend architecture — routing, pages, hooks](#13-frontend-architecture--routing-pages-hooks)
 14. [The component layer — real vs. demo](#14-the-component-layer--real-vs-demo)
 15. [Styling system](#15-styling-system)
@@ -51,7 +51,7 @@ combines four product surfaces:
 - **A shared code editor** — both parties edit the same buffer in real time, see
   each other's cursors and selections, and run the code against real language
   runtimes.
-- **Subscriptions** — free / pro / enterprise plans via Stripe, with per-plan
+- **Subscriptions** — free / pro / enterprise plans via Razorpay, with per-plan
   usage limits and a billing lifecycle.
 - **Analytics, presence, notifications, achievements** — the surrounding SaaS
   "platform" features.
@@ -65,7 +65,7 @@ candidate and leaves feedback.
 composition**. There is no self-hosted application server or database. The Next.js
 app is the UI shell; all backend logic lives in **Convex functions**; and four
 managed services each own one specialized concern (Clerk = identity, Stream =
-video, Stripe = billing, Piston = code execution). A thin set of Next.js API
+video, Razorpay = billing, Piston = code execution). A thin set of Next.js API
 routes exist only to hold server-side secrets and to receive external webhooks.
 
 ---
@@ -80,7 +80,7 @@ routes exist only to hold server-side secrets and to receive external webhooks.
 | Database + backend | **Convex** | ^1.21.0 | Reactive document DB + serverless functions + generated types. Live queries over WebSocket give real-time collaboration/presence with **zero socket code**. This is the load-bearing choice. |
 | Auth | **Clerk** (`@clerk/nextjs`) | ^6.12.1 | Managed authentication (sign-in/up, sessions, JWTs, user webhooks). Bridges into Convex as a verifiable identity. |
 | Video / audio | **Stream.io** (`@stream-io/video-react-sdk`, `@stream-io/node-sdk`) | ^1.12.4 / ^0.4.16 | Managed WebRTC; token-based auth keeps the API secret server-side. |
-| Payments | **Stripe** (`stripe`, `@stripe/stripe-js`) | ^18.5.0 / ^7.9.0 | Subscriptions, hosted Checkout, trials, signed webhooks. |
+| Payments | **Razorpay** (`razorpay`) | ^2.9.8 | Subscriptions, embedded Checkout modal, signed webhooks. India-focused gateway — chosen because Stripe's standard onboarding isn't available to individual developers there. |
 | Code execution | **Piston** (`emkc.org` public API) | n/a | Free multi-language sandbox — untrusted user code runs **off-platform**, never on our infra. |
 | Editor | **Monaco** (`@monaco-editor/react`, `monaco-editor`) | ^4.7.0 / ^0.52.2 | The VS Code editor engine; its `deltaDecorations` API paints remote collaborators' cursors. |
 | Styling | **Tailwind CSS v4** + **Radix UI** + **shadcn/ui** | ^4 | Radix = accessible unstyled primitives; Tailwind = utility CSS; shadcn = the composed component layer in `components/ui`. |
@@ -110,9 +110,9 @@ not infrastructure.
 ┌────────────────────┐   ┌────────────────────────┐    ┌──────────────┐
 │       CONVEX        │   │   NEXT.js API ROUTES   │    │   STREAM.io  │
 │  (DB + functions)   │   │  /api/stream-token     │    │  video infra │
-│  ─ query   (react.) │   │  /api/stripe/checkout  │    └──────────────┘
-│  ─ mutation (txn)   │   │  /api/stripe/webhook   │
-│  ─ action  (I/O)    │──▶│  /api/health           │──▶  STRIPE (billing)
+│  ─ query   (react.) │   │  /api/razorpay/checkout│    └──────────────┘
+│  ─ mutation (txn)   │   │  /api/razorpay/webhook │
+│  ─ action  (I/O)    │──▶│  /api/health           │──▶  RAZORPAY (billing)
 │  ─ httpAction       │   │  /api/test-stream      │
 └─────────┬──────────┘   └────────────────────────┘
           │ action → fetch()
@@ -131,8 +131,8 @@ codebase:
   a signed-in user (queries, mutations) or needs to call an external service from
   the backend (actions).
 - **Next.js API route** → *only* when a third-party **secret** must be held
-  server-side (Stripe secret key, Stream secret) or an **external webhook** is
-  received (Stripe). These are the two things Convex client functions can't do
+  server-side (Razorpay key secret, Stream secret) or an **external webhook** is
+  received (Razorpay). These are the two things Convex client functions can't do
   safely from the browser.
 
 **Why reactive matters:** the client subscribes to Convex queries over a
@@ -158,7 +158,7 @@ convex/                         # BACKEND: schema + serverless functions
   presence.ts                   # who's online / where (heartbeat)
   notifications.ts              # in-app notifications + reminders
   analytics.ts                  # event metrics / dashboards
-  subscriptions.ts              # Stripe-driven plan state + usage limits
+  subscriptions.ts              # Razorpay-driven plan state + usage limits
   _generated/                   # AUTO-GENERATED types & references (api, dataModel, server)
 
 src/
@@ -172,7 +172,7 @@ src/
       page.tsx                  # "/" home (the other duplicate)
       code-editor/page.tsx      # "/code-editor" — standalone IDE (demo-heavy)
       meeting/[id]/page.tsx     # "/meeting/:id" — join a call + meeting room
-      pricing/page.tsx          # "/pricing" — plans + Stripe checkout
+      pricing/page.tsx          # "/pricing" — plans + Razorpay checkout
       recordings/page.tsx       # "/recordings" — Stream call recordings
       schedule/page.tsx         # "/schedule" — schedule + booking tabs
       schedule/InterviewScheduleUI.tsx  # creates Stream call + Convex interview
@@ -184,8 +184,8 @@ src/
     api/                        # server-only routes (hold secrets / receive webhooks)
       health/route.ts
       stream-token/route.ts
-      stripe/checkout/route.ts
-      stripe/webhook/route.ts
+      razorpay/checkout/route.ts
+      razorpay/webhook/route.ts
       test-stream/route.ts
       create-test-meeting/route.ts
   components/
@@ -220,7 +220,7 @@ Before the schema, understand how Convex works — it explains many design choic
 - **`mutation`** — a *transactional write*. Runs atomically; can read and write
   `ctx.db`. Also deterministic — **no `fetch`/network**.
 - **`action`** — a *non-transactional* function that **can** do external I/O
-  (`fetch` to Piston, Stripe, etc.). Actions have **no direct `ctx.db`**; they must
+  (`fetch` to Piston, Razorpay, etc.). Actions have **no direct `ctx.db`**; they must
   delegate DB work to queries/mutations via `ctx.runQuery` / `ctx.runMutation`.
 - **`httpAction`** — an action exposed as a raw HTTP endpoint (used for the Clerk
   webhook), registered on an `httpRouter`.
@@ -244,7 +244,7 @@ There is a `.filter()` method, but it does **not** use an index — it post-filt
 rows already read, so it still scans. **Reasoning:** this design guarantees every
 production query has predictable, bounded cost and can't silently degrade into a
 full scan as data grows. It's also why the `users` table carries a *denormalized*
-top-level `stripeSubscriptionId` field — Convex can only index top-level fields, not
+top-level `razorpaySubscriptionId` field — Convex can only index top-level fields, not
 one nested inside the `subscription` object.
 
 **Compound indexes** are constrained left-to-right: for `by_read = [userId, read]`
@@ -299,16 +299,16 @@ The application user, mirroring the Clerk identity.
 | `image` | `v.optional(v.string())` | avatar URL |
 | `role` | `v.union(v.literal("candidate"), v.literal("interviewer"))` | the role enum driving UX |
 | `clerkId` | `v.string()` | Clerk auth subject id — the join key to Clerk |
-| `subscription` | `v.optional(v.object({...}))` | nested: `plan` (free/pro/enterprise union), `status` (active/canceled/past_due union), `currentPeriodEnd?`, `stripeCustomerId?`, `stripeSubscriptionId?` |
+| `subscription` | `v.optional(v.object({...}))` | nested: `plan` (free/pro/enterprise union), `status` (active/canceled/past_due union), `currentPeriodEnd?`, `razorpayCustomerId?`, `razorpaySubscriptionId?` |
 | `teamId` | `v.optional(v.id("teams"))` | FK to `teams` |
 | `lastActive` | `v.optional(v.number())` | heartbeat |
 | `onlineStatus` | `v.optional(v.union(v.literal("online"), v.literal("away"), v.literal("offline")))` | presence |
-| `stripeSubscriptionId` | `v.optional(v.string())` | **denormalized top-level copy** of the nested id, purely so it can be indexed |
+| `razorpaySubscriptionId` | `v.optional(v.string())` | **denormalized top-level copy** of the nested id, purely so it can be indexed |
 
 **Indexes:** `by_clerk_id: [clerkId]` (the auth→user bridge on every request),
-`by_team: [teamId]` (list a team's users), `by_stripe_subscription:
-[stripeSubscriptionId]` (Stripe webhook → owning user). The top-level
-`stripeSubscriptionId` (duplicated from `subscription.stripeSubscriptionId`) exists
+`by_team: [teamId]` (list a team's users), `by_razorpay_subscription:
+[razorpaySubscriptionId]` (Razorpay webhook → owning user). The top-level
+`razorpaySubscriptionId` (duplicated from `subscription.razorpaySubscriptionId`) exists
 *only* because Convex can't index a field nested inside an object.
 
 ### 6.2 `teams` (schema.ts:23–34)
@@ -493,7 +493,7 @@ naming up front:
 - **Read-your-own/list operations return safe empties** (`null` / `[]` / `0`) when
   unauthenticated, so the UI degrades gracefully.
 - **Webhook-invoked functions have NO auth check by design** — they're called
-  server-to-server by trusted callers (Stripe/Clerk webhooks), which authenticate
+  server-to-server by trusted callers (Razorpay/Clerk webhooks), which authenticate
   via signatures, not Clerk sessions. These include `users.syncUser`, all
   `subscriptions.*` writers, `notifications.createNotification/sendBulkNotifications`,
   `presence.cleanupInactivePresence`, and `notifications.scheduleInterviewReminders`.
@@ -656,26 +656,29 @@ out-of-band (e.g. directly in the Convex dashboard).
 > destructure `args` into `const` locals and build the query conditionally so
 > `withIndex`/`.filter` callbacks type-check.
 
-### 7.8 `convex/subscriptions.ts` (the Stripe plan state machine)
+### 7.8 `convex/subscriptions.ts` (the Razorpay plan state machine)
 
 - **`getMySubscription` — query** (5–18). Returns `user.subscription` or a default
   `{plan:"free", status:"active", currentPeriodEnd:null}`.
 - **`updateSubscription` — mutation** (20–71). The **upgrade entry point** (called by
-  the webhook on `checkout.session.completed`). Args keyed by `userId` (a clerkId).
-  Sets the top-level `stripeSubscriptionId` (the indexed field) and a full
-  `subscription` object (defaulting `currentPeriodEnd` to now + 30 days if Stripe
-  didn't supply one). Fires a `system_update` notification + `subscription_upgraded`
-  analytics event; unlocks premium achievements for pro/enterprise. No auth.
+  the webhook on `subscription.activated`/`subscription.charged`). Args keyed by
+  `userId` (a clerkId). Sets the top-level `razorpaySubscriptionId` (the indexed field)
+  and a full `subscription` object (defaulting `currentPeriodEnd` to now + 30 days if
+  Razorpay didn't supply one). Fires a `system_update` notification +
+  `subscription_upgraded` analytics event; unlocks premium achievements for
+  pro/enterprise. No auth.
 - **`updateSubscriptionStatus` — mutation** (73–112). Renewal/status transitions
-  (webhook `customer.subscription.updated`). **O(1) lookup via `by_stripe_subscription`.**
-  Spreads the existing subscription, overriding `status` + `currentPeriodEnd`
-  (preserving plan/customer ids). On `canceled`, fires a notification.
+  (webhook `subscription.pending`/`subscription.halted`, mapped to `"past_due"`).
+  **O(1) lookup via `by_razorpay_subscription`.** Spreads the existing subscription,
+  overriding `status` + `currentPeriodEnd` (preserving plan/customer ids). On
+  `canceled`, fires a notification.
 - **`cancelSubscription` — mutation** (114–157). Full downgrade to free (webhook
-  `customer.subscription.deleted`). Clears the top-level `stripeSubscriptionId` and
-  resets `subscription` to free, **keeping the `stripeCustomerId`** for future
-  re-subscribe. Fires notification + `subscription_canceled` analytics.
+  `subscription.cancelled`/`subscription.completed`). Clears the top-level
+  `razorpaySubscriptionId` and resets `subscription` to free, **keeping the
+  `razorpayCustomerId`** for future re-subscribe. Fires notification +
+  `subscription_canceled` analytics.
 - **`handlePaymentFailed` — mutation** (159–180). Dunning notice only — inserts a
-  "Payment Failed" notification; does not change plan/status (Stripe drives that via
+  "Payment Failed" notification; does not change plan/status (Razorpay drives that via
   other events).
 - **`checkSubscriptionLimits` — query** (182–213). Returns `{plan, limits, usage,
   isAtLimit}`. **Limit table:** free = 3 interviews / 50 executions / 1 GB / 1 member;
@@ -693,13 +696,14 @@ out-of-band (e.g. directly in the Convex dashboard).
 - **`getSubscriptionStats` — query** (273–297). MRR/ARR dashboard. **The only
   auth-gated function in the file** (throws if unauthenticated, though no admin gate).
   Computes MRR from a **hardcoded price table** `{free:0, pro:49, enterprise:299}` ×
-  user counts — a vanity metric, not real Stripe revenue.
+  user counts — a vanity metric, not real Razorpay revenue.
 
-**The plan state machine:** `updateSubscription` (checkout complete → active) →
-`updateSubscriptionStatus` (renewals / canceled / past_due) → `handlePaymentFailed`
-(dunning notice) → `cancelSubscription` (revert to free, keep customer id). All are
-webhook-driven and keyed by `by_stripe_subscription` except `updateSubscription`
-(keyed by clerkId, since at checkout time that's the only identifier available).
+**The plan state machine:** `updateSubscription` (subscription activated/charged →
+active) → `updateSubscriptionStatus` (pending/halted → past_due) →
+`handlePaymentFailed` (dunning notice) → `cancelSubscription` (revert to free, keep
+customer id). All are webhook-driven and keyed by `by_razorpay_subscription` except
+`updateSubscription` (keyed by clerkId, read from the subscription's `notes` field,
+since at checkout time that's the only identifier available).
 
 ### 7.9 `convex/http.ts` (the Clerk → Convex webhook)
 - **`/clerk-webhook` — httpAction POST** (9–67), registered on an `httpRouter`
@@ -749,9 +753,12 @@ export const config = { matcher: ['/((?!.*\\..*|_next).*)', '/', '/(api|trpc)(.*
   - `'/(api|trpc)(.*)'` — explicitly includes all API routes so `auth.protect()`
     covers them (except those whitelisted above).
 
-**Known bug (see §20):** the public list allows `/api/webhooks(.*)`, but the Stripe
-webhook route is actually `/api/stripe/webhook` — those don't match, so in production
-Clerk would block Stripe's callbacks.
+**Resolved bug (see §20):** the public list previously allowed `/api/webhooks(.*)`
+while the actual billing webhook route was `/api/stripe/webhook` — those didn't
+match, so in production Clerk would have blocked the callbacks and subscriptions
+would never have activated. The migration to Razorpay fixed this alongside the
+provider swap: the public list now carries the literal exact path
+`/api/razorpay/webhook`, matching the route it protects.
 
 ### 8.2 Layer 2 — the Clerk JWT → Convex bridge
 
@@ -996,53 +1003,87 @@ Three executor components exist; only some are real:
 
 ---
 
-## 12. Deep dive: payments (Stripe)
+## 12. Deep dive: payments (Razorpay)
 
-### 12.1 Checkout (`/api/stripe/checkout`, POST)
-- Initializes `new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" })`.
-- Body `{priceId, userId, email, plan}`; 400 if any of priceId/userId/email missing.
-- Creates a Checkout **subscription** session: single line item, `customer_email`,
-  `metadata:{userId, plan}` (also copied into `subscription_data.metadata`),
-  `trial_period_days: plan === "pro" ? 14 : undefined` (14-day Pro trial),
-  `allow_promotion_codes: true`, `success_url = ${APP_URL}/dashboard?success=true...`,
-  `cancel_url = ${APP_URL}/pricing?canceled=true`. Returns `{sessionId}`.
-- The **client** (`pricing/page.tsx`) loads `@stripe/stripe-js`, POSTs here, then calls
-  `stripe.redirectToCheckout({sessionId})`. Free plan → toast; Enterprise → `mailto:`
-  sales; missing price id → error.
+> **Why Razorpay and not Stripe.** Stripe's standard onboarding isn't available to
+> individual developers in India — it requires a registered business entity (mostly
+> for export/cross-border sales) or a foreign entity. Razorpay is India-based and
+> straightforward to sign up for individually, so it replaced Stripe as the payment
+> provider. The billing model is subscription-centric either way, but the mechanics
+> below (checkout shape, webhook signing, event names, trial handling) are genuinely
+> different, not a find-replace of vocabulary.
 
-### 12.2 Webhook (`/api/stripe/webhook`, POST) — the only server→Convex path
-- Verifies the signature: `stripe.webhooks.constructEvent(rawBody, sig,
-  STRIPE_WEBHOOK_SECRET)` (400 on failure). Uses `new ConvexHttpClient(CONVEX_URL)` (not
-  the reactive client — there's no user session in a webhook).
-- **Event routing:**
-  - `checkout.session.completed` → retrieves the subscription, calls
-    `subscriptions.updateSubscription` with plan/customer/subscription ids, `status:
-    "active"`, `currentPeriodEnd` (× 1000 → ms).
-  - `customer.subscription.updated` → `updateSubscriptionStatus` (status mapped to
-    active/canceled/past_due, new `currentPeriodEnd`).
-  - `customer.subscription.deleted` → `cancelSubscription`.
-  - `invoice.payment_succeeded` → no-op (the `.updated` event carries the new period).
-  - `invoice.payment_failed` → `handlePaymentFailed` (dunning notice).
+### 12.1 Checkout (`/api/razorpay/checkout`, POST)
+- Initializes `new Razorpay({ key_id: NEXT_PUBLIC_RAZORPAY_KEY_ID, key_secret:
+  RAZORPAY_KEY_SECRET })`, lazily per request (same build-time-secret reasoning as
+  every other lazily-constructed client in this codebase — see §16.3/§17).
+- Body `{planId, userId, email, plan}`; 400 if any of planId/userId/email missing.
+- Calls `razorpay.subscriptions.create({ plan_id: planId, customer_notify: 1,
+  total_count: 120, start_at, notes: {userId, plan, email} })`:
+  - `notes` is Razorpay's arbitrary key-value metadata field (Stripe's `metadata`
+    equivalent) — this is how the webhook later recovers which app user and plan a
+    subscription belongs to, since Razorpay has no session/checkout-object concept.
+  - `total_count: 120` — Razorpay subscriptions require a **finite** number of
+    billing cycles; there's no "unlimited" option like Stripe's plain recurring
+    price. 120 monthly cycles (10 years) stands in for an indefinite subscription
+    that auto-renews each cycle until the user cancels.
+  - `start_at` — Razorpay has no `trial_period_days` concept. The 14-day Pro trial
+    is emulated by delaying the first charge: `start_at = now + 14 days` (Unix
+    seconds) when `plan === "pro"`, otherwise `undefined` (charges immediately).
+- Returns `{subscriptionId, keyId}` (not a checkout URL/session id — Razorpay's flow
+  hands the subscription id to a client-side widget instead of redirecting).
+- The **client** (`pricing/page.tsx`) loads Razorpay's `checkout.js` via `next/script`
+  (`https://checkout.razorpay.com/v1/checkout.js`), POSTs here, then opens
+  `new window.Razorpay({key: keyId, subscription_id: subscriptionId, prefill:
+  {email}, handler, modal: {ondismiss}}).open()` — an **embedded modal on the same
+  page**, not a redirect to a hosted page like Stripe Checkout. Free plan → toast;
+  Enterprise → `mailto:` sales; missing plan id → error.
+
+### 12.2 Webhook (`/api/razorpay/webhook`, POST) — the only server→Convex path
+- Verifies the signature **manually**: `crypto.createHmac("sha256",
+  RAZORPAY_WEBHOOK_SECRET).update(rawBody).digest("hex")`, compared to the
+  `x-razorpay-signature` header via `crypto.timingSafeEqual` (400 on mismatch).
+  Razorpay has no SDK helper for this the way Stripe's `webhooks.constructEvent` is —
+  the HMAC check is hand-rolled. Uses `new ConvexHttpClient(CONVEX_URL)` (not the
+  reactive client — there's no user session in a webhook).
+- **Event routing** (payload shape is `{event, payload: {subscription: {entity}}}` or
+  `{event, payload: {payment: {entity}}}` — Razorpay's shape, not Stripe's `event.type`
+  + `event.data.object`):
+  - `subscription.activated` / `subscription.charged` → reads `notes.userId`/`.plan`
+    off the subscription entity, calls `updateSubscription` with
+    plan/customer/subscription ids, `status: "active"`, `current_end` (× 1000 → ms).
+  - `subscription.pending` / `subscription.halted` → `updateSubscriptionStatus` with
+    `status: "past_due"`. **This case has no Stripe equivalent** — Razorpay
+    surfaces these as distinct explicit states instead of folding them into a
+    generic `.updated` event.
+  - `subscription.cancelled` / `subscription.completed` → `cancelSubscription`.
+  - `payment.failed` → `handlePaymentFailed` (dunning notice), subscription id read
+    from `payload.payment.entity.subscription_id`.
+  - No equivalent to Stripe's `invoice.payment_succeeded` no-op case — Razorpay's
+    model is subscription-centric, not invoice/session-centric, so there's no
+    separate "session completed" event to ignore.
 - Returns 200.
 
 ### 12.3 The full lifecycle
 ```
-Pricing page → POST /api/stripe/checkout → Stripe-hosted Checkout (14-day trial for pro)
-   → on success Stripe fires webhooks →
-      checkout.session.completed   → updateSubscription       (→ plan active, achievements, notif)
-      customer.subscription.updated→ updateSubscriptionStatus (renewals; canceled/past_due)
-      invoice.payment_failed       → handlePaymentFailed      (dunning notice)
-      customer.subscription.deleted→ cancelSubscription       (revert to free, keep customer id)
+Pricing page → POST /api/razorpay/checkout → razorpay.subscriptions.create(...)
+   → client opens embedded Razorpay Checkout modal (14-day delayed start for pro)
+   → on payment, Razorpay fires webhooks →
+      subscription.activated / .charged  → updateSubscription       (→ plan active, achievements, notif)
+      subscription.pending / .halted     → updateSubscriptionStatus (→ past_due)
+      payment.failed                     → handlePaymentFailed      (dunning notice)
+      subscription.cancelled / .completed→ cancelSubscription       (revert to free, keep customer id)
 ```
-All webhook-driven writers look the user up by the `by_stripe_subscription` index (O(1)),
-except `updateSubscription` which keys by clerkId (the only id available at checkout time).
+All webhook-driven writers look the user up by the `by_razorpay_subscription` index
+(O(1)), except `updateSubscription` which keys by clerkId — read from the
+subscription's `notes` field, the only identifier available at checkout time.
 
-### 12.4 Two critical monetization gaps (see §20)
-1. The webhook route is **blocked by the middleware** (path mismatch) → subscriptions
-   would never activate in production.
-2. `checkSubscriptionLimits` is **never enforced** — no backend function gates
-   `executeCode` or interview creation on the plan, so a free user has full access and
-   there's no functional reason to pay.
+### 12.4 One remaining monetization gap (see §20)
+`checkSubscriptionLimits` is **never enforced** — no backend function gates
+`executeCode` or interview creation on the plan, so a free user has full access and
+there's no functional reason to pay. (The other gap this section used to list — the
+webhook route being blocked by the middleware's path mismatch — is resolved: the
+Razorpay migration's middleware entry is the literal exact route path, see §8.1.)
 
 ---
 
@@ -1061,7 +1102,7 @@ state.
 | `/` | `app/page.tsx` **and** `app/(root)/page.tsx` | client | Home dashboard (welcome, quick actions, role-branched interview list). **Duplicate route — collision, see §20.** | `useUserRole`, `getMyInterviews` |
 | `/code-editor` | `(root)/code-editor/page.tsx` | client | Full IDE shell: resizable panels, tabbed sidebar (explorer/git/ai/hints/plugins), editor/collab/terminal/analytics tabs, output/testing/problems. **Almost entirely local state / demo components — no Convex.** | none |
 | `/meeting/:id` | `(root)/meeting/[id]/page.tsx` | client | Join a Stream call; loading → `LoaderUI`; no call → `LocalVideoCall` fallback; else `<StreamCall>` → `MeetingSetUp` → `EnhancedMeetingRoom` (code editor enabled). | `useGetCallById`, Clerk `useUser` |
-| `/pricing` | `(root)/pricing/page.tsx` | client | 3 plan tiers, monthly/annual toggle, Stripe checkout, current-plan banner, usage bars. | `getMySubscription`, `checkSubscriptionLimits`, Stripe.js |
+| `/pricing` | `(root)/pricing/page.tsx` | client | 3 plan tiers, monthly/annual toggle, Razorpay checkout (embedded modal), current-plan banner, usage bars. | `getMySubscription`, `checkSubscriptionLimits`, Razorpay checkout.js |
 | `/recordings` | `(root)/recordings/page.tsx` | client | Lists Stream call recordings (`queryRecordings`), demo cards when Stream not configured. | `useGetCalls` |
 | `/schedule` | `(root)/schedule/page.tsx` | client | Two tabs: `InterviewScheduleUI` + `InterviewBookingSystem`. | `useUserRole` |
 | — | `(root)/schedule/InterviewScheduleUI.tsx` | client | Creates a Stream call (`client.call().getOrCreate` with `settings_override`) **and** a Convex interview (`createInterview`), keyed by the same `streamCallId`. Merges Convex + localStorage interviews. Interviewer-only scheduling dialog. | `getUserByClerkId`, `getAllInterviews`/`getMyInterviews`, `getUsers`, `createInterview`, Stream client |
@@ -1234,9 +1275,11 @@ lint`.
 
 **Runtime deps** — `@clerk/nextjs` (auth), `@monaco-editor/react` + `monaco-editor`
 (code editor), `@stream-io/video-react-sdk` (client video) + `@stream-io/node-sdk`
-(server token/call), `@stripe/stripe-js` (client checkout) + `stripe` (server SDK +
-webhook verify), `convex` (reactive backend client/server + `ConvexHttpClient`),
-`svix` (webhook signature verification), `next` / `react` / `react-dom` (framework),
+(server token/call), `razorpay` (server SDK — subscriptions + checkout; the client
+checkout widget is loaded via a `<script>` tag, not an npm package, and webhook
+verification is a hand-rolled HMAC check, not an SDK helper), `convex` (reactive
+backend client/server + `ConvexHttpClient`), `svix` (Clerk webhook signature
+verification), `next` / `react` / `react-dom` (framework),
 `next-themes` (dark mode), `framer-motion` (animation), `recharts` (charts), `date-fns`
 (dates), `react-hot-toast` (toasts), `react-resizable-panels` (split panes),
 `react-day-picker` (date picker), `lucide-react` (icons), `clsx` + `tailwind-merge`
@@ -1277,11 +1320,11 @@ the browser (safe/public); everything else is server-only (secret).
 | `NEXT_PUBLIC_CONVEX_URL` | public | `ConvexReactClient`, `ConvexHttpClient` |
 | `NEXT_PUBLIC_STREAM_API_KEY` | public | Stream client + token routes |
 | `STREAM_SECRET_KEY` | secret | Stream token minting (route + server action) |
-| `STRIPE_SECRET_KEY` | secret | Stripe SDK (checkout + webhook) |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | public | `@stripe/stripe-js` |
-| `STRIPE_WEBHOOK_SECRET` | secret | webhook signature verification |
-| `NEXT_PUBLIC_STRIPE_PRO_PRICE_ID` / `_ENTERPRISE_PRICE_ID` | public | pricing page |
-| `NEXT_PUBLIC_APP_URL` | public | Stripe success/cancel URLs |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | public | Razorpay SDK (server) + checkout.js (client) — the key id is not secret |
+| `RAZORPAY_KEY_SECRET` | secret | Razorpay SDK (checkout route only) |
+| `RAZORPAY_WEBHOOK_SECRET` | secret | hand-rolled HMAC webhook signature verification |
+| `NEXT_PUBLIC_RAZORPAY_PRO_PLAN_ID` / `_ENTERPRISE_PLAN_ID` | public | pricing page |
+| `NEXT_PUBLIC_APP_URL` | public | post-payment redirect target (`handler` callback) |
 | `SKIP_AUTH` | server (dev) | middleware dev bypass |
 | `OPENAI_API_KEY`, `NEXT_PUBLIC_MIXPANEL_TOKEN`, `NEXT_PUBLIC_GOOGLE_ANALYTICS_ID`, `NEXT_PUBLIC_ENABLE_*` | optional | declared but not wired to real integrations |
 
@@ -1322,9 +1365,10 @@ subscribed to that row sees `pending → completed` live.
 `addComment({rating, content})`. `EndCallButton` (owner only) → `call.endCall()` +
 status update.
 
-**F. A candidate upgrades.** Pricing page → `POST /api/stripe/checkout` → Stripe
-Checkout (14-day trial) → on success Stripe webhooks → `updateSubscription` sets the
-plan active, unlocks achievements, notifies. (Two production caveats in §20.)
+**F. A candidate upgrades.** Pricing page → `POST /api/razorpay/checkout` → embedded
+Razorpay Checkout modal (14-day delayed start for pro) → on payment, Razorpay
+webhooks fire → `updateSubscription` sets the plan active, unlocks achievements,
+notifies. (One remaining production caveat in §20.)
 
 ---
 
@@ -1338,14 +1382,15 @@ plan active, unlocks achievements, notifies. (Two production caveats in §20.)
   WebSocket layer for collaboration/presence/notifications. *Trade-off:* vendor lock-in;
   index-only query model.
 - **Index-first data access** — every hot read has a declared index; denormalize
-  (top-level `stripeSubscriptionId`) when a value must be indexed. *Trade-off:* schema
+  (top-level `razorpaySubscriptionId`) when a value must be indexed. *Trade-off:* schema
   carries redundant/denormalized fields.
 - **Action orchestrates, internal mutations persist** — isolate non-deterministic
   external I/O (Piston) in an action; keep all DB writes transactional and reactive in
   internal mutations. *Trade-off:* more moving parts than a single handler.
 - **Two-layer auth** — edge middleware for UX + `ctx.auth` in every function for the
   real boundary; ownership checks on sensitive records. *Trade-off:* the middleware
-  matcher must be kept correct (it isn't, for the Stripe webhook).
+  matcher must be kept correct — it previously wasn't, for the old Stripe webhook path
+  (fixed as part of the Razorpay migration, see §8.1).
 - **Graceful degradation ("demo mode")** — Stream/video failures fall back to
   local/demo UI instead of crashing. *Trade-off:* masks real config problems; lots of
   demo scaffolding blurs "what's real."
@@ -1387,11 +1432,12 @@ These are the honest weaknesses — being able to name them is a strength.
 > read-authorization on public queries, pagination, and the repo-wide ESLint debt
 > (production `next build` has `eslint.ignoreDuringBuilds` set; `tsc` still gates types).
 
-1. **Stripe webhook is blocked by the middleware.** Public allow-list has
-   `/api/webhooks(.*)` but the route is `/api/stripe/webhook` — mismatch → Clerk
-   auth-blocks Stripe's callbacks (returns 404). **In production, subscriptions would
-   never activate.** Fix: add `/api/stripe/webhook` to `isPublicRoute` in
-   `src/middleware.ts`.
+1. **(Resolved) Payment webhook was blocked by the middleware.** The public
+   allow-list had `/api/webhooks(.*)` while the route was actually
+   `/api/stripe/webhook` — a mismatch that would have made Clerk 404 Stripe's
+   callbacks in production, so subscriptions would never have activated. Fixed
+   alongside the Stripe→Razorpay migration: `isPublicRoute` in `src/middleware.ts`
+   now carries the literal exact path `/api/razorpay/webhook`.
 2. **Subscription limits are defined but never enforced.** `checkSubscriptionLimits`
    sets per-plan caps, but nothing gates `executeCode` or interview creation — a free
    user can do everything a paid user can, so there's no functional reason to pay.
@@ -1420,7 +1466,7 @@ These are the honest weaknesses — being able to name them is a strength.
     against `by_candidate_id`, which stores Clerk id strings elsewhere — a latent
     mismatch.
 11. **`getSubscriptionStats` MRR is a vanity metric** — user count × hardcoded prices,
-    not actual Stripe revenue.
+    not actual Razorpay revenue.
 12. **Inconsistent api import paths** and a partly-redundant `tailwind.config.js` (HSL
     wrapper over OKLCH vars).
 
@@ -1429,7 +1475,7 @@ These are the honest weaknesses — being able to name them is a strength.
 ## 21. Interview Q&A
 
 **Q: Walk me through the architecture.** Serverless BaaS composition: Next.js UI +
-Convex (reactive DB + serverless functions) as the backend, with Clerk/Stream/Stripe/
+Convex (reactive DB + serverless functions) as the backend, with Clerk/Stream/Razorpay/
 Piston each owning one concern. Convex functions hold business logic; Next API routes
 only hold secrets or receive webhooks.
 
@@ -1463,14 +1509,15 @@ mutations persist").
 sandbox with no network; only actions can `fetch`. Actions have no `ctx.db`, so they
 delegate writes to internal mutations.
 
-**Q: How are secrets protected?** Only public keys use `NEXT_PUBLIC_`. Stream/Stripe
-secrets live in server routes / server actions; webhooks (Clerk via svix, Stripe via
-signature) are verified before any DB write.
+**Q: How are secrets protected?** Only public keys use `NEXT_PUBLIC_`. Stream/Razorpay
+secrets live in server routes; webhooks (Clerk via svix, Razorpay via a hand-rolled
+HMAC signature check) are verified before any DB write.
 
-**Q: What's not production-ready / what would you fix first?** The webhook-route
-middleware mismatch (breaks billing), then enforce plan limits (the actual paywall),
-enable video-capable Stream creds, add the sign-in pages and a `/settings/billing`
-portal, remove the duplicate root route, and replace fake reminders with `ctx.scheduler`.
+**Q: What's not production-ready / what would you fix first?** Enforce plan limits
+(the actual paywall — right now a free user has full access), enable video-capable
+Stream creds, add the sign-in pages and a `/settings/billing` portal, remove the
+duplicate root route, and replace fake reminders with `ctx.scheduler`. (The
+webhook-route middleware mismatch that used to top this list is fixed — see §8.1/§20.)
 
 **Q: How does it scale?** The Next server is stateless (serverless-deployable); Convex
 and the managed services scale independently; hot paths use explicit indexes to stay
@@ -1479,7 +1526,9 @@ wouldn't scale to large rooms.
 
 **Q: What are the trade-offs of the BaaS approach?** Fast to build, minimal ops,
 best-in-class per concern — but four external dependencies, vendor lock-in, and any one
-misconfig silently degrades a feature (as the Stream and webhook issues show).
+misconfig silently degrades a feature (the Stream demo-mode fallback is the live
+example; a middleware path mismatch on the billing webhook was another until it was
+fixed during the Razorpay migration).
 
 ---
 

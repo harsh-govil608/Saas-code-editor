@@ -11,14 +11,14 @@ export default defineSchema({
             plan: v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise")),
             status: v.union(v.literal("active"), v.literal("canceled"), v.literal("past_due")),
             currentPeriodEnd: v.optional(v.number()),
-            stripeCustomerId: v.optional(v.string()),
-            stripeSubscriptionId: v.optional(v.string()),
+            razorpayCustomerId: v.optional(v.string()),
+            razorpaySubscriptionId: v.optional(v.string()),
         })),
         teamId: v.optional(v.id("teams")),
         lastActive: v.optional(v.number()),
         onlineStatus: v.optional(v.union(v.literal("online"), v.literal("away"), v.literal("offline"))),
-        stripeSubscriptionId: v.optional(v.string()),
-    }).index("by_clerk_id",["clerkId"]).index("by_team",["teamId"]).index("by_stripe_subscription",["stripeSubscriptionId"]),
+        razorpaySubscriptionId: v.optional(v.string()),
+    }).index("by_clerk_id",["clerkId"]).index("by_team",["teamId"]).index("by_razorpay_subscription",["razorpaySubscriptionId"]),
     
     teams: defineTable({
         name: v.string(),

@@ -8,7 +8,7 @@ import { ConvexProviderWithClerk } from "convex/react-clerk";
 // NEXT_PUBLIC_CONVEX_URL is unset at build time — Next.js still renders this
 // client component server-side during prerender/dynamic-bailout checks for
 // every page, so a missing env var here fails the entire build (see the
-// same reasoning in the Stripe routes). The real URL must be set at runtime
+// same reasoning in the Razorpay checkout/webhook routes). The real URL must be set at runtime
 // for the app to actually connect to Convex.
 const convex = new ConvexReactClient(
   process.env.NEXT_PUBLIC_CONVEX_URL || "https://placeholder.convex.cloud"

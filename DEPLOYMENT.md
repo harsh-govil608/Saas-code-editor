@@ -76,8 +76,8 @@ npx convex env set CLERK_WEBHOOK_SECRET "<your-clerk-webhook-secret>" --prod
    | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | your Clerk publishable key |
    | `CLERK_SECRET_KEY` | your Clerk secret key |
    | `NEXT_PUBLIC_STREAM_API_KEY` / `STREAM_SECRET_KEY` | Stream keys (video-enabled if you want real video) |
-   | `STRIPE_SECRET_KEY` / `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` | Stripe keys (test keys are fine for a demo) |
-   | `NEXT_PUBLIC_STRIPE_PRO_PRICE_ID` / `..._ENTERPRISE_PRICE_ID` | Stripe price IDs |
+   | `NEXT_PUBLIC_RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | Razorpay keys (test mode keys are fine for a demo) |
+   | `NEXT_PUBLIC_RAZORPAY_PRO_PLAN_ID` / `..._ENTERPRISE_PLAN_ID` | Razorpay plan IDs |
    | `NEXT_PUBLIC_APP_URL` | your Vercel URL, e.g. `https://your-app.vercel.app` |
 
 4. **Deploy.** Vercel builds and gives you a `https://your-app.vercel.app` URL.
@@ -125,10 +125,10 @@ in-browser for free). Piston needs a privileged container.
 ## Resume-ready summary (what to say)
 
 > Full-stack, real-time SaaS coding-interview platform. **Next.js 15 / React 19 / TypeScript**
-> on **Vercel**, **Convex** reactive backend, **Clerk** auth, **Stream** video, **Stripe**
+> on **Vercel**, **Convex** reactive backend, **Clerk** auth, **Stream** video, **Razorpay**
 > subscriptions, **Groq/OpenAI** AI assistance, and sandboxed code execution. Real-time
 > collaborative editor with live cursors (Convex subscriptions), server-scheduled interview
 > reminders, role-based access, and per-plan usage limits.
 
 Tech: Next.js App Router, Convex (queries/mutations/actions + crons), Clerk (JWT ↔ Convex),
-Stream WebRTC, Stripe webhooks, Monaco editor, Tailwind v4 + shadcn/ui.
+Stream WebRTC, Razorpay webhooks, Monaco editor, Tailwind v4 + shadcn/ui.

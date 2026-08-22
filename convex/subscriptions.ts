@@ -21,8 +21,8 @@ export const updateSubscription = mutation({
   args: {
     userId: v.string(),
     plan: v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise")),
-    stripeCustomerId: v.string(),
-    stripeSubscriptionId: v.string(),
+    razorpayCustomerId: v.string(),
+    razorpaySubscriptionId: v.string(),
     status: v.union(v.literal("active"), v.literal("canceled"), v.literal("past_due")),
     currentPeriodEnd: v.optional(v.number()),
   },
@@ -34,13 +34,13 @@ export const updateSubscription = mutation({
     if (!user) throw new Error("User not found");
 
     await ctx.db.patch(user._id, {
-      stripeSubscriptionId: args.stripeSubscriptionId,
+      razorpaySubscriptionId: args.razorpaySubscriptionId,
       subscription: {
         plan: args.plan,
         status: args.status,
         currentPeriodEnd: args.currentPeriodEnd ?? Date.now() + 30 * 24 * 60 * 60 * 1000,
-        stripeCustomerId: args.stripeCustomerId,
-        stripeSubscriptionId: args.stripeSubscriptionId,
+        razorpayCustomerId: args.razorpayCustomerId,
+        razorpaySubscriptionId: args.razorpaySubscriptionId,
       },
     });
 
@@ -58,7 +58,7 @@ export const updateSubscription = mutation({
       userId: user._id,
       teamId: user.teamId,
       event: "subscription_upgraded",
-      properties: { plan: args.plan, stripeSubscriptionId: args.stripeSubscriptionId },
+      properties: { plan: args.plan, razorpaySubscriptionId: args.razorpaySubscriptionId },
       timestamp: Date.now(),
     });
 
@@ -72,7 +72,7 @@ export const updateSubscription = mutation({
 
 export const updateSubscriptionStatus = mutation({
   args: {
-    stripeSubscriptionId: v.string(),
+    razorpaySubscriptionId: v.string(),
     status: v.union(v.literal("active"), v.literal("canceled"), v.literal("past_due")),
     currentPeriodEnd: v.number(),
   },
@@ -80,9 +80,9 @@ export const updateSubscriptionStatus = mutation({
     // O(1) lookup via index instead of full table scan
     const user = await ctx.db
       .query("users")
-      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .withIndex("by_razorpay_subscription", (q) => q.eq("razorpaySubscriptionId", args.razorpaySubscriptionId))
       .unique();
-    if (!user) throw new Error("User not found for subscription " + args.stripeSubscriptionId);
+    if (!user) throw new Error("User not found for subscription " + args.razorpaySubscriptionId);
 
     const currentSubscription = user.subscription;
     if (!currentSubscription) throw new Error("No subscription found");
@@ -113,24 +113,24 @@ export const updateSubscriptionStatus = mutation({
 
 export const cancelSubscription = mutation({
   args: {
-    stripeSubscriptionId: v.string(),
+    razorpaySubscriptionId: v.string(),
   },
   handler: async (ctx, args) => {
     // O(1) lookup via index
     const user = await ctx.db
       .query("users")
-      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .withIndex("by_razorpay_subscription", (q) => q.eq("razorpaySubscriptionId", args.razorpaySubscriptionId))
       .unique();
-    if (!user) throw new Error("User not found for subscription " + args.stripeSubscriptionId);
+    if (!user) throw new Error("User not found for subscription " + args.razorpaySubscriptionId);
 
     await ctx.db.patch(user._id, {
-      stripeSubscriptionId: undefined,
+      razorpaySubscriptionId: undefined,
       subscription: {
         plan: "free",
         status: "active",
         currentPeriodEnd: undefined,
-        stripeCustomerId: user.subscription?.stripeCustomerId,
-        stripeSubscriptionId: undefined,
+        razorpayCustomerId: user.subscription?.razorpayCustomerId,
+        razorpaySubscriptionId: undefined,
       },
     });
 
@@ -157,11 +157,11 @@ export const cancelSubscription = mutation({
 });
 
 export const handlePaymentFailed = mutation({
-  args: { stripeSubscriptionId: v.string() },
+  args: { razorpaySubscriptionId: v.string() },
   handler: async (ctx, args) => {
     const user = await ctx.db
       .query("users")
-      .withIndex("by_stripe_subscription", (q) => q.eq("stripeSubscriptionId", args.stripeSubscriptionId))
+      .withIndex("by_razorpay_subscription", (q) => q.eq("razorpaySubscriptionId", args.razorpaySubscriptionId))
       .unique();
     if (!user) return { success: false };
 
@@ -288,7 +288,7 @@ export const getSubscriptionStats = query({
       stats[plan]++;
       // Count revenue only from currently-ACTIVE paid subscriptions, not every user
       // on a paid tier (canceled/past_due don't pay). NOTE: this is still derived from
-      // local plan state — true MRR should come from Stripe's reporting/subscription API.
+      // local plan state — true MRR should come from Razorpay's reporting/subscription API.
       if (plan !== "free" && sub?.status === "active") stats.mrr += pricing[plan];
     });
 

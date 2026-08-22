@@ -8,13 +8,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Check, X, Sparkles, Zap, Building2, Loader2 } from "lucide-react";
-import { loadStripe } from "@stripe/stripe-js";
+import Script from "next/script";
 import { toast } from "react-hot-toast";
 import { useUser } from "@clerk/nextjs";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!);
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
 
 const plans = [
   {
@@ -56,7 +60,7 @@ const plans = [
     ],
     cta: "Start Free Trial",
     popular: true,
-    stripePriceId: process.env.NEXT_PUBLIC_STRIPE_PRO_PRICE_ID,
+    razorpayPlanId: process.env.NEXT_PUBLIC_RAZORPAY_PRO_PLAN_ID,
   },
   {
     id: "enterprise",
@@ -80,7 +84,7 @@ const plans = [
     ],
     cta: "Contact Sales",
     popular: false,
-    stripePriceId: process.env.NEXT_PUBLIC_STRIPE_ENTERPRISE_PRICE_ID,
+    razorpayPlanId: process.env.NEXT_PUBLIC_RAZORPAY_ENTERPRISE_PLAN_ID,
   },
 ];
 
@@ -92,7 +96,7 @@ export default function PricingPage() {
   const subscription = useQuery(api.subscriptions.getMySubscription);
   const limits = useQuery(api.subscriptions.checkSubscriptionLimits);
 
-  const handleSubscribe = async (planId: string, stripePriceId?: string) => {
+  const handleSubscribe = async (planId: string, razorpayPlanId?: string) => {
     if (!user) {
       toast.error("Please sign in to subscribe");
       return;
@@ -108,7 +112,7 @@ export default function PricingPage() {
       return;
     }
 
-    if (!stripePriceId) {
+    if (!razorpayPlanId) {
       toast.error("Invalid plan configuration");
       return;
     }
@@ -116,38 +120,52 @@ export default function PricingPage() {
     setLoading(planId);
 
     try {
-      const response = await fetch("/api/stripe/checkout", {
+      const response = await fetch("/api/razorpay/checkout", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          priceId: stripePriceId,
+          planId: razorpayPlanId,
           userId: user.id,
           email: user.primaryEmailAddress?.emailAddress,
           plan: planId,
         }),
       });
 
-      const { sessionId } = await response.json();
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to start checkout");
 
-      const stripe = await stripePromise;
-      if (!stripe) throw new Error("Stripe failed to load");
-
-      const { error } = await stripe.redirectToCheckout({ sessionId });
-
-      if (error) {
-        throw error;
+      if (typeof window.Razorpay === "undefined") {
+        throw new Error("Razorpay failed to load");
       }
+
+      const razorpay = new window.Razorpay({
+        key: data.keyId,
+        subscription_id: data.subscriptionId,
+        name: "SaaS Code Editor",
+        description: `${planId === "pro" ? "Pro" : "Enterprise"} Plan Subscription`,
+        prefill: { email: user.primaryEmailAddress?.emailAddress },
+        theme: { color: "#6366f1" },
+        handler: () => {
+          window.location.href = "/dashboard?success=true";
+        },
+        modal: {
+          ondismiss: () => setLoading(null),
+        },
+      });
+
+      razorpay.open();
+      setLoading(null);
     } catch (error: any) {
       toast.error(error.message || "Failed to start checkout");
-    } finally {
       setLoading(null);
     }
   };
 
   return (
     <div className="container max-w-6xl mx-auto py-12 px-4">
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       <div className="text-center mb-12">
         <h1 className="text-4xl font-bold mb-4">
           Choose Your Perfect Plan
@@ -254,7 +272,7 @@ export default function PricingPage() {
                   variant={plan.popular ? "default" : "outline"}
                   size="lg"
                   disabled={loading === plan.id || subscription?.plan === plan.id}
-                  onClick={() => handleSubscribe(plan.id, plan.stripePriceId)}
+                  onClick={() => handleSubscribe(plan.id, plan.razorpayPlanId)}
                 >
                   {loading === plan.id ? (
                     <>
@@ -373,7 +391,7 @@ export default function PricingPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                We accept all major credit cards, debit cards, and support international payments through Stripe.
+                We accept all major credit/debit cards, UPI, and netbanking through Razorpay.
               </p>
             </CardContent>
           </Card>

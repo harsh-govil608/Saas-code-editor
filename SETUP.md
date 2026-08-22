@@ -6,7 +6,7 @@ control. Each is independent; do them in whatever order you need.
 > **Where env vars go — this trips people up:**
 > - **Convex actions** (AI, code execution) read vars set with `npx convex env set …`.
 >   They do **NOT** read `.env.local`.
-> - **Next.js** (Clerk, Stream, Stripe client keys) reads `.env.local` and needs a dev
+> - **Next.js** (Clerk, Stream, Razorpay client keys) reads `.env.local` and needs a dev
 >   restart to pick up changes.
 
 ---
@@ -89,18 +89,18 @@ The collaborative-code side works regardless.
 
 ---
 
-## 4. (Optional) Real billing (Stripe, for production)
+## 4. (Optional) Real billing (Razorpay, for production)
 
-Test keys work in dev. For live payments:
+Test mode keys work in dev. For live payments:
 
-1. In the Stripe dashboard, create **Products/Prices** for Pro and Enterprise; copy the
-   price IDs into `.env.local` (`NEXT_PUBLIC_STRIPE_PRO_PRICE_ID`, `..._ENTERPRISE_PRICE_ID`).
-2. Put your **live** secret + publishable keys in `.env.local`
-   (`STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`).
-3. Add a webhook endpoint in Stripe pointing at `https://<your-domain>/api/stripe/webhook`,
-   copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
-4. Deploy the app to a public domain (Vercel) so Stripe can reach the webhook. (The
-   middleware already allows `/api/stripe/webhook` through Clerk.)
+1. In the Razorpay dashboard, create **Plans** for Pro and Enterprise; copy the
+   plan IDs into `.env.local` (`NEXT_PUBLIC_RAZORPAY_PRO_PLAN_ID`, `..._ENTERPRISE_PLAN_ID`).
+2. Put your **live** key id + key secret in `.env.local`
+   (`NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`).
+3. Add a webhook endpoint in Razorpay pointing at `https://<your-domain>/api/razorpay/webhook`,
+   copy its signing secret into `RAZORPAY_WEBHOOK_SECRET`.
+4. Deploy the app to a public domain (Vercel) so Razorpay can reach the webhook. (The
+   middleware already allows `/api/razorpay/webhook` through Clerk.)
 
 ---
 
