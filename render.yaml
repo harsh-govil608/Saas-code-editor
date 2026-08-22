@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: saas-code-editor
+    runtime: node
+    plan: starter
+    buildCommand: npm install --legacy-peer-deps && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: NEXT_PUBLIC_CLERK_SIGN_IN_URL
+        value: /sign-in
+      - key: NEXT_PUBLIC_CLERK_SIGN_UP_URL
+        value: /sign-up
+      - key: CLERK_WEBHOOK_SECRET
+        sync: false
+      - key: NEXT_PUBLIC_CONVEX_URL
+        sync: false
+      - key: CONVEX_DEPLOYMENT
+        sync: false
+      - key: NEXT_PUBLIC_STREAM_API_KEY
+        sync: false
+      - key: STREAM_SECRET_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: NEXT_PUBLIC_STRIPE_PRO_PRICE_ID
+        sync: false
+      - key: NEXT_PUBLIC_STRIPE_ENTERPRISE_PRICE_ID
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_ENABLE_AI_FEATURES
+        value: "true"
+      - key: NEXT_PUBLIC_ENABLE_ANALYTICS
+        value: "true"
+      - key: NEXT_PUBLIC_ENABLE_PAYMENTS
+        value: "true"
