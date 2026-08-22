@@ -4,6 +4,8 @@ export default function SignInPage() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <SignIn
+        path="/sign-in"
+        routing="path"
         signUpUrl="/sign-up"
         fallbackRedirectUrl="/"
         appearance={{ elements: { rootBox: "mx-auto" } }}
